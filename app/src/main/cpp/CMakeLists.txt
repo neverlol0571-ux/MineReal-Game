@@ -37,8 +37,21 @@ FetchContent_MakeAvailable(llama_cpp)
 set(LLAMA_ANDROID_CPP_DIR
     "${llama_cpp_SOURCE_DIR}/examples/llama.android/lib/src/main/cpp")
 
+# Keep the initial mobile context conservative. The source pin is fixed, so this
+# guarded patch fails loudly if upstream changes the expected constant.
+file(READ "${LLAMA_ANDROID_CPP_DIR}/ai_chat.cpp" AI_CHAT_SOURCE)
+string(FIND "${AI_CHAT_SOURCE}" "constexpr int DEFAULT_CONTEXT_SIZE = 8192;" CONTEXT_CONSTANT_INDEX)
+if(CONTEXT_CONSTANT_INDEX EQUAL -1)
+    message(FATAL_ERROR "Pinned llama.cpp Android example changed its context-size constant")
+endif()
+string(REPLACE
+    "constexpr int DEFAULT_CONTEXT_SIZE = 8192;"
+    "constexpr int DEFAULT_CONTEXT_SIZE = 4096;"
+    AI_CHAT_SOURCE "${AI_CHAT_SOURCE}")
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/ai_chat_mobile.cpp" "${AI_CHAT_SOURCE}")
+
 add_library(ai-chat SHARED
-    "${LLAMA_ANDROID_CPP_DIR}/ai_chat.cpp"
+    "${CMAKE_CURRENT_BINARY_DIR}/ai_chat_mobile.cpp"
 )
 
 target_include_directories(ai-chat PRIVATE
