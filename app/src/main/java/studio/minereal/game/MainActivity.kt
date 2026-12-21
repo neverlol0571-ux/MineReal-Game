@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -16,6 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import studio.minereal.game.core.DeviceMonitor
+import studio.minereal.game.core.WorkspaceRepository
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -28,52 +30,105 @@ class MainActivity : ComponentActivity() {
 private fun MineRealApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val snapshot = remember { DeviceMonitor.snapshot(context) }
+    val workspace = remember { WorkspaceRepository(context) }
+    var revision by remember { mutableIntStateOf(0) }
+    var projectName by remember { mutableStateOf("") }
     var prompt by remember { mutableStateOf("") }
+    var selectedProjectId by remember { mutableStateOf("") }
+    val projects = remember(revision) { workspace.projects() }
+    val tasks = remember(revision) { workspace.tasks() }
+    LaunchedEffect(projects) {
+        if (selectedProjectId.isBlank() && projects.isNotEmpty()) selectedProjectId = projects.first().id
+        if (projects.none { it.id == selectedProjectId }) selectedProjectId = projects.firstOrNull()?.id.orEmpty()
+    }
+
     MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFFB69CFF), secondary = Color(0xFFFF9A55), background = Color(0xFF090811), surface = Color(0xFF171522))) {
         Surface(Modifier.fillMaxSize(), color = Color(0xFF090811)) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 item {
                     Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF342052), Color(0xFF171522))), RoundedCornerShape(24.dp)).padding(20.dp)) {
                         Text("MineReal-Game", fontSize = 27.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                        Text("MineReal_Studio · Локальная AI Development Studio", color = Color(0xFFD4C8EB), fontSize = 12.sp)
+                        Text("MineReal_Studio · Local AI Development Studio", color = Color(0xFFD4C8EB), fontSize = 12.sp)
                         Spacer(Modifier.height(18.dp))
-                        Text("Рабочее пространство готовится", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Чат, IDE, агенты, проекты и тестирование — единая система.", color = Color(0xFFC7BED5))
+                        Text("Рабочая среда разработчика", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Локальные проекты и очередь задач сохраняются на устройстве.", color = Color(0xFFC7BED5))
                     }
                 }
                 item {
-                    SectionTitle("СОСТОЯНИЕ УСТРОЙСТВА")
+                    SectionTitle("МОНИТОРИНГ УСТРОЙСТВА")
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         MetricCard("ОЗУ всего", "${snapshot.totalRamMb / 1024} ГБ", Modifier.weight(1f))
                         MetricCard("Свободно", "${snapshot.availableRamMb / 1024} ГБ", Modifier.weight(1f))
                     }
-                    Spacer(Modifier.height(8.dp))
-                    MetricCard("Хранилище", "Приватная область приложения", Modifier.fillMaxWidth())
-                    Text("Сейчас доступны базовые показатели памяти. Мониторинг температуры и фоновой нагрузки подключается отдельным адаптером.", color = Color.Gray, fontSize = 11.sp)
+                    Text("Показатели снимка на момент открытия экрана. Android сохраняет приоритет над приложением.", color = Color.Gray, fontSize = 11.sp)
                 }
                 item {
-                    SectionTitle("КОМАНДА")
-                    InfoCard("Главный разработчик", "Выбирает стратегию и распределяет работу")
-                    InfoCard("4 постоянных агента", "Специализированные помощники")
-                    InfoCard("+2 временных агента", "Подключаются при достатке ресурсов")
+                    SectionTitle("ПРОЕКТЫ")
+                    OutlinedTextField(value = projectName, onValueChange = { projectName = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Название нового проекта") })
+                    Spacer(Modifier.height(7.dp))
+                    Button(onClick = {
+                        workspace.createProject(projectName)
+                        projectName = ""
+                        revision++
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Создать локальный проект") }
+                    if (projects.isEmpty()) {
+                        InfoCard("Проектов пока нет", "Создай первый проект. Его файлы будут находиться в приватной папке приложения.")
+                    } else {
+                        projects.forEach { project ->
+                            val chosen = project.id == selectedProjectId
+                            Surface(
+                                onClick = { selectedProjectId = project.id },
+                                color = if (chosen) Color(0xFF302448) else Color(0xFF171522),
+                                shape = RoundedCornerShape(13.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(Modifier.padding(13.dp)) {
+                                    Text(project.name, color = Color.White, fontWeight = FontWeight.SemiBold)
+                                    Text(if (chosen) "Выбран для новой задачи" else "Локальный проект", color = Color(0xFFBDB4CA), fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
                 }
                 item {
-                    SectionTitle("НОВАЯ ЗАДАЧА")
-                    OutlinedTextField(value = prompt, onValueChange = { prompt = it }, modifier = Modifier.fillMaxWidth(), minLines = 3, label = { Text("Опиши приложение или игру") }, placeholder = { Text("Например: создай мобильное приложение...") })
-                    Spacer(Modifier.height(8.dp))
-                    Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) { Text("Запуск разработки — подключается следующим этапом") }
-                    Text("Пока локальный модельный движок и безопасное выполнение задач не подключены, приложение не запускает код и не имитирует готовые результаты.", color = Color.Gray, fontSize = 11.sp)
+                    SectionTitle("ОЧЕРЕДЬ РАЗРАБОТКИ")
+                    OutlinedTextField(value = prompt, onValueChange = { prompt = it }, modifier = Modifier.fillMaxWidth(), minLines = 3, label = { Text("Задача для ИИ-разработчика") }, placeholder = { Text("Опиши приложение, игру или бота...") })
+                    Spacer(Modifier.height(7.dp))
+                    Button(
+                        onClick = {
+                            runCatching { workspace.enqueueTask(selectedProjectId, prompt) }
+                            prompt = ""
+                            revision++
+                        },
+                        enabled = selectedProjectId.isNotBlank() && prompt.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Сохранить задачу в очередь") }
+                    Text("Важно: задачи пока только сохраняются локально. Исполнение подключится вместе с локальной моделью и безопасной средой запуска.", color = Color(0xFFFFC58A), fontSize = 11.sp)
+                    if (tasks.isEmpty()) InfoCard("Очередь пуста", "Добавленные задачи сохраняются между запусками приложения.")
+                }
+                items(tasks, key = { it.id }) { task ->
+                    InfoCard("Ожидает подключения ИИ · ${task.status}", task.prompt)
                 }
                 item {
-                    SectionTitle("БЕЗОПАСНОСТЬ")
-                    InfoCard("Изоляция данных", "Файлы хранятся в приватном каталоге приложения. Произвольного доступа к телефону нет.")
-                    InfoCard("Граница защиты", "Приватная папка Android сама по себе не является виртуальной машиной. Запуск недоверенного кода потребует отдельного ограниченного исполнительного слоя.")
-                    Text("Версия 0.1.0 · Фундамент проекта", color = Color.Gray, fontSize = 11.sp, modifier = Modifier.padding(vertical = 12.dp))
+                    SectionTitle("КОМАНДА АГЕНТОВ · ПЛАН")
+                    InfoCard("Главный разработчик", "Архитектура, планирование, распределение задач и приёмка.")
+                    InfoCard("Архитектор", "Структура проекта и совместимость компонентов.")
+                    InfoCard("Инженер", "Реализация и интеграция.")
+                    InfoCard("Тестировщик", "Проверки, регрессия и анализ ошибок.")
+                    InfoCard("Специалист безопасности", "Зависимости, разрешения и границы изоляции.")
+                    InfoCard("До двух временных агентов", "Планируемые дополнительные роли при наличии ресурсов.")
+                }
+                item {
+                    SectionTitle("ПЕСОЧНИЦА И БЕЗОПАСНОСТЬ")
+                    InfoCard("Приватное рабочее пространство", workspace.workspacePath())
+                    InfoCard("Граница изоляции", "Файлы проекта изолированы от обычных файлов пользователя средствами Android. Запуск недоверенного кода пока отключён: для него потребуется отдельный ограниченный исполнитель.")
+                    Text("Версия 0.2.0 · Локальные проекты и очередь задач", color = Color.Gray, fontSize = 11.sp, modifier = Modifier.padding(vertical = 12.dp))
                 }
             }
         }
     }
 }
+
 @Composable private fun SectionTitle(text: String) {
     Text(text, color = Color(0xFFB69CFF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
 }
@@ -85,7 +140,7 @@ private fun MineRealApp() {
     }
 }
 @Composable private fun InfoCard(title: String, description: String) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).background(Color(0xFF171522), RoundedCornerShape(14.dp)).padding(14.dp)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(Color(0xFF171522), RoundedCornerShape(14.dp)).padding(14.dp)) {
         Text(title, color = Color.White, fontWeight = FontWeight.SemiBold)
         Text(description, color = Color.LightGray, fontSize = 12.sp)
     }
