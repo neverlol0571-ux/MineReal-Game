@@ -12,9 +12,9 @@ data class RuntimeDecision(
 object AdaptiveResourceGovernor {
     fun decide(snapshot: DeviceSnapshot, appInForeground: Boolean): RuntimeDecision {
         val thermal = snapshot.thermalStatus
-        val criticalThermal = thermal >= 5
-        val severeThermal = thermal == 4
-        val moderateThermal = thermal == 3
+        val criticalThermal = thermal >= 4
+        val severeThermal = thermal == 3
+        val moderateThermal = thermal == 2
         val freeGb = snapshot.availableRamMb / 1024.0
         val memoryPressure = snapshot.lowMemory || freeGb < 1.0
         val moderate = moderateThermal || freeGb < 2.0
