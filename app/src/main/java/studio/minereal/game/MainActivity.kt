@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import studio.minereal.game.core.*
 
@@ -35,10 +36,11 @@ class MainActivity : ComponentActivity() {
 private fun MineRealApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
-    val snapshot = remember { DeviceMonitor.snapshot(context) }
+    var snapshot by remember { mutableStateOf(DeviceMonitor.snapshot(context)) }
     val workspace = remember { WorkspaceRepository(context) }
     val chats = remember { ConversationStore(context) }
     val config = remember { RuntimeConfig(context) }
+    val modelCatalog = remember { ModelCatalog(context) }
     var revision by remember { mutableIntStateOf(0) }
     var projectName by remember { mutableStateOf("") }
     var prompt by remember { mutableStateOf("") }
@@ -50,12 +52,14 @@ private fun MineRealApp() {
     var networkEnabled by remember { mutableStateOf(config.allowNetworkTools) }
     var notice by remember { mutableStateOf("Локальный режим · сеть выключена") }
     val projects = remember(revision) { workspace.projects() }
+    val models = remember(revision) { modelCatalog.models() }
+    val decision = remember(snapshot) { AdaptiveResourceGovernor.decide(snapshot, appInForeground = true) }
     val tasks = remember(revision) { workspace.tasks() }
     val sessions = remember(revision) { chats.sessions() }
     val messages = remember(revision, selectedChatId) { chats.messages(selectedChatId) }
     val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) scope.launch {
-            notice = withContext(Dispatchers.IO) { ModelCatalog(context).importModel(uri) }
+            notice = withContext(Dispatchers.IO) { modelCatalog.importModel(uri) }
             revision++
         }
     }
@@ -68,6 +72,12 @@ private fun MineRealApp() {
         if (uri != null) scope.launch {
             notice = withContext(Dispatchers.IO) { ProjectArchive.import(context, uri) }
             revision++
+        }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(5000)
+            snapshot = withContext(Dispatchers.IO) { DeviceMonitor.snapshot(context) }
         }
     }
     LaunchedEffect(projects) {
@@ -91,12 +101,17 @@ private fun MineRealApp() {
                     }
                 }
                 item {
-                    SectionTitle("МОНИТОРИНГ УСТРОЙСТВА")
+                    SectionTitle("МОНИТОРИНГ УСТРОЙСТВА · ОБНОВЛЕНИЕ 5 СЕК")
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         MetricCard("ОЗУ всего", "${snapshot.totalRamMb / 1024} ГБ", Modifier.weight(1f))
                         MetricCard("Свободно", "${snapshot.availableRamMb / 1024} ГБ", Modifier.weight(1f))
                     }
-                    Text("Снимок на момент открытия. Лимиты приложения — целевые бюджеты, а не резервирование ОЗУ.", color = Color.Gray, fontSize = 11.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        MetricCard("Память процесса", "${snapshot.processPssMb} МБ", Modifier.weight(1f))
+                        MetricCard("Нагрев Android", thermalLabel(snapshot.thermalStatus), Modifier.weight(1f))
+                    }
+                    InfoCard("Адаптивный режим: ${decision.mode}", "${decision.reason}. Параллельных агентов: ${decision.maxConcurrentAgents}; лимит ответа: ${decision.generationTokenLimit} токенов.")
+                    Text("Мониторинг только читает телеметрию. Бюджет ОЗУ и FPS — целевые настройки, а не резервирование или гарантия.", color = Color.Gray, fontSize = 11.sp)
                 }
                 item {
                     SectionTitle("ПРОЕКТЫ И АРХИВЫ")
@@ -131,7 +146,7 @@ private fun MineRealApp() {
                         OutlinedButton(onClick = { if (selectedChatId.isNotBlank()) { chats.append(selectedChatId, "system", "Чат сохранён локально."); revision++ } }, enabled = selectedChatId.isNotBlank(), modifier = Modifier.weight(1f)) { Text("Сохранить отметку") }
                     }
                     sessions.forEach { session ->
-                        TextButton(onClick = { selectedChatId = session.id; revision++ }) { Text(if (session.id == selectedChatId) "● " else "○ " + session.title, color = Color.White) }
+                        TextButton(onClick = { selectedChatId = session.id; revision++ }) { Text((if (session.id == selectedChatId) "● " else "○ ") + session.title, color = Color.White) }
                     }
                     messages.takeLast(30).forEach { message -> InfoCard(message.role, message.text) }
                     OutlinedTextField(chatInput, { chatInput = it }, Modifier.fillMaxWidth(), minLines = 2, label = { Text("Сообщение") })
@@ -147,7 +162,28 @@ private fun MineRealApp() {
                     SectionTitle("ЛОКАЛЬНАЯ МОДЕЛЬ")
                     InfoCard("Импорт GGUF", "Файл копируется в приватное хранилище приложения, вычисляется SHA-256. Импорт не означает, что модель уже может запускаться.")
                     Button(onClick = { modelPicker.launch(arrayOf("application/octet-stream", "*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("Импортировать файл модели") }
-                    ModelCatalog(context).models().forEach { InfoCard(it.name, "${it.sizeBytes / (1024 * 1024)} МБ · SHA-256 ${it.sha256.take(16)}…") }
+                    if (models.isEmpty()) InfoCard("Каталог пуст", "Импортируй GGUF-файл, чтобы добавить модель в локальный каталог.")
+                    models.forEach { model ->
+                        val selected = config.selectedModelPath == model.path
+                        Surface(color = if (selected) Color(0xFF302448) else Color(0xFF171522), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(12.dp)) {
+                                Text(model.name, color = Color.White, fontWeight = FontWeight.SemiBold)
+                                Text("${model.sizeBytes / (1024 * 1024)} МБ · SHA-256 ${model.sha256.take(16)}…", color = Color.LightGray, fontSize = 11.sp)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = { config.selectedModelPath = model.path; revision++ }, modifier = Modifier.weight(1f)) { Text(if (selected) "Выбрана" else "Выбрать") }
+                                    OutlinedButton(onClick = {
+                                        if (modelCatalog.delete(model.path)) {
+                                            if (config.selectedModelPath == model.path) config.selectedModelPath = ""
+                                            notice = "Файл модели удалён из каталога"
+                                            revision++
+                                        } else notice = "Не удалось удалить файл модели"
+                                    }) { Text("Удалить") }
+                                }
+                            }
+                        }
+                    }
+                    InfoCard("Выбранная модель", if (config.selectedModelIsValid(modelCatalog)) models.first { it.path == config.selectedModelPath }.name else "Модель не выбрана")
+                    Text("Выбор модели сохраняется. Запуск GGUF пока недоступен: native inference backend ещё не включён.", color = Color(0xFFFFC58A), fontSize = 11.sp)
                 }
                 item {
                     SectionTitle("РЕСУРСЫ И СЕТЬ")
@@ -180,6 +216,17 @@ private fun MineRealApp() {
             }
         }
     }
+}
+
+private fun thermalLabel(status: Int): String = when (status) {
+    0 -> "Норма"
+    1 -> "Незначительный"
+    2 -> "Умеренный"
+    3 -> "Сильный"
+    4 -> "Критический"
+    5 -> "Аварийный"
+    6 -> "Выключение"
+    else -> "Нет данных"
 }
 
 @Composable private fun SectionTitle(text: String) {
