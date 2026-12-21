@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -55,6 +57,7 @@ class GenerationCoordinator(
     }
 
     fun stream(sessionId: String, prompt: String, maxTokens: Int = 512): Flow<String> = flow {
+        activeJob = coroutineContext[Job]
         require(prompt.isNotBlank()) { "Пустой запрос" }
         require(maxTokens in 1..4096) { "Недопустимый лимит токенов" }
         require(runtime.isLoaded && loadedPath != null) { "Сначала загрузите локальную модель" }
@@ -77,6 +80,8 @@ class GenerationCoordinator(
         } catch (error: Throwable) {
             mutableStatus.value = GenerationStatus(GenerationPhase.FAILED, error = error.message ?: "Ошибка генерации")
             throw error
+        } finally {
+            activeJob = null
         }
     }.catch { error ->
         if (error !is CancellationException) mutableStatus.value =
