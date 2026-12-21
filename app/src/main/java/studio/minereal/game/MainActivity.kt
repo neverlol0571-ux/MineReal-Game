@@ -1,8 +1,11 @@
 package studio.minereal.game
 
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,8 +19,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import studio.minereal.game.core.DeviceMonitor
-import studio.minereal.game.core.WorkspaceRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import studio.minereal.game.core.*
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -29,17 +34,48 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun MineRealApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
     val snapshot = remember { DeviceMonitor.snapshot(context) }
     val workspace = remember { WorkspaceRepository(context) }
+    val chats = remember { ConversationStore(context) }
+    val config = remember { RuntimeConfig(context) }
     var revision by remember { mutableIntStateOf(0) }
     var projectName by remember { mutableStateOf("") }
     var prompt by remember { mutableStateOf("") }
+    var chatInput by remember { mutableStateOf("") }
     var selectedProjectId by remember { mutableStateOf("") }
+    var selectedChatId by remember { mutableStateOf("") }
+    var memoryBudget by remember { mutableIntStateOf(config.memoryBudgetGb) }
+    var targetFps by remember { mutableIntStateOf(config.performanceTargetFps) }
+    var networkEnabled by remember { mutableStateOf(config.allowNetworkTools) }
+    var notice by remember { mutableStateOf("Локальный режим · сеть выключена") }
     val projects = remember(revision) { workspace.projects() }
     val tasks = remember(revision) { workspace.tasks() }
+    val sessions = remember(revision) { chats.sessions() }
+    val messages = remember(revision, selectedChatId) { chats.messages(selectedChatId) }
+    val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) scope.launch {
+            notice = withContext(Dispatchers.IO) { ModelCatalog(context).importModel(uri) }
+            revision++
+        }
+    }
+    val archiveExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri: Uri? ->
+        if (uri != null) scope.launch {
+            notice = withContext(Dispatchers.IO) { ProjectArchive.export(context, selectedProjectId, uri) }
+        }
+    }
+    val archiveImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) scope.launch {
+            notice = withContext(Dispatchers.IO) { ProjectArchive.import(context, uri) }
+            revision++
+        }
+    }
     LaunchedEffect(projects) {
         if (selectedProjectId.isBlank() && projects.isNotEmpty()) selectedProjectId = projects.first().id
         if (projects.none { it.id == selectedProjectId }) selectedProjectId = projects.firstOrNull()?.id.orEmpty()
+    }
+    LaunchedEffect(sessions) {
+        if (selectedChatId.isBlank() && sessions.isNotEmpty()) selectedChatId = sessions.first().id
     }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFFB69CFF), secondary = Color(0xFFFF9A55), background = Color(0xFF090811), surface = Color(0xFF171522))) {
@@ -49,9 +85,9 @@ private fun MineRealApp() {
                     Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF342052), Color(0xFF171522))), RoundedCornerShape(24.dp)).padding(20.dp)) {
                         Text("MineReal-Game", fontSize = 27.sp, fontWeight = FontWeight.Bold, color = Color.White)
                         Text("MineReal_Studio · Local AI Development Studio", color = Color(0xFFD4C8EB), fontSize = 12.sp)
-                        Spacer(Modifier.height(18.dp))
+                        Spacer(Modifier.height(14.dp))
                         Text("Рабочая среда разработчика", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Локальные проекты и очередь задач сохраняются на устройстве.", color = Color(0xFFC7BED5))
+                        Text("Проекты, архивы, история чатов, настройки ресурсов и каталог локальных моделей.", color = Color(0xFFC7BED5))
                     }
                 }
                 item {
@@ -60,69 +96,86 @@ private fun MineRealApp() {
                         MetricCard("ОЗУ всего", "${snapshot.totalRamMb / 1024} ГБ", Modifier.weight(1f))
                         MetricCard("Свободно", "${snapshot.availableRamMb / 1024} ГБ", Modifier.weight(1f))
                     }
-                    Text("Показатели снимка на момент открытия экрана. Android сохраняет приоритет над приложением.", color = Color.Gray, fontSize = 11.sp)
+                    Text("Снимок на момент открытия. Лимиты приложения — целевые бюджеты, а не резервирование ОЗУ.", color = Color.Gray, fontSize = 11.sp)
                 }
                 item {
-                    SectionTitle("ПРОЕКТЫ")
-                    OutlinedTextField(value = projectName, onValueChange = { projectName = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Название нового проекта") })
-                    Spacer(Modifier.height(7.dp))
-                    Button(onClick = {
-                        workspace.createProject(projectName)
-                        projectName = ""
-                        revision++
-                    }, modifier = Modifier.fillMaxWidth()) { Text("Создать локальный проект") }
-                    if (projects.isEmpty()) {
-                        InfoCard("Проектов пока нет", "Создай первый проект. Его файлы будут находиться в приватной папке приложения.")
-                    } else {
-                        projects.forEach { project ->
-                            val chosen = project.id == selectedProjectId
-                            Surface(
-                                onClick = { selectedProjectId = project.id },
-                                color = if (chosen) Color(0xFF302448) else Color(0xFF171522),
-                                shape = RoundedCornerShape(13.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(Modifier.padding(13.dp)) {
-                                    Text(project.name, color = Color.White, fontWeight = FontWeight.SemiBold)
-                                    Text(if (chosen) "Выбран для новой задачи" else "Локальный проект", color = Color(0xFFBDB4CA), fontSize = 11.sp)
-                                }
+                    SectionTitle("ПРОЕКТЫ И АРХИВЫ")
+                    OutlinedTextField(projectName, { projectName = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Название проекта") })
+                    Button(onClick = { workspace.createProject(projectName); projectName = ""; revision++ }, modifier = Modifier.fillMaxWidth()) { Text("Создать проект") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { archiveImporter.launch(arrayOf("application/zip", "application/octet-stream")) }, modifier = Modifier.weight(1f)) { Text("Импорт ZIP") }
+                        OutlinedButton(onClick = { if (selectedProjectId.isNotBlank()) archiveExporter.launch("MineReal-project.zip") }, enabled = selectedProjectId.isNotBlank(), modifier = Modifier.weight(1f)) { Text("Экспорт ZIP") }
+                    }
+                    if (projects.isEmpty()) InfoCard("Проектов пока нет", "Создай проект или импортируй ZIP-архив.")
+                    projects.forEach { project ->
+                        val chosen = project.id == selectedProjectId
+                        Surface(onClick = { selectedProjectId = project.id }, color = if (chosen) Color(0xFF302448) else Color(0xFF171522), shape = RoundedCornerShape(13.dp), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(13.dp)) {
+                                Text(project.name, color = Color.White, fontWeight = FontWeight.SemiBold)
+                                Text(if (chosen) "Выбран" else "Локальный проект", color = Color(0xFFBDB4CA), fontSize = 11.sp)
                             }
                         }
                     }
                 }
                 item {
-                    SectionTitle("ОЧЕРЕДЬ РАЗРАБОТКИ")
-                    OutlinedTextField(value = prompt, onValueChange = { prompt = it }, modifier = Modifier.fillMaxWidth(), minLines = 3, label = { Text("Задача для ИИ-разработчика") }, placeholder = { Text("Опиши приложение, игру или бота...") })
-                    Spacer(Modifier.height(7.dp))
-                    Button(
-                        onClick = {
-                            runCatching { workspace.enqueueTask(selectedProjectId, prompt) }
-                            prompt = ""
-                            revision++
-                        },
-                        enabled = selectedProjectId.isNotBlank() && prompt.isNotBlank(),
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Сохранить задачу в очередь") }
-                    Text("Важно: задачи пока только сохраняются локально. Исполнение подключится вместе с локальной моделью и безопасной средой запуска.", color = Color(0xFFFFC58A), fontSize = 11.sp)
-                    if (tasks.isEmpty()) InfoCard("Очередь пуста", "Добавленные задачи сохраняются между запусками приложения.")
-                }
-                items(tasks, key = { it.id }) { task ->
-                    InfoCard("Ожидает подключения ИИ · ${task.status}", task.prompt)
+                    SectionTitle("ЗАДАЧИ ПРОЕКТА")
+                    OutlinedTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), minLines = 3, label = { Text("Задача для ИИ-разработчика") }, placeholder = { Text("Опиши приложение, игру или бота...") })
+                    Button(onClick = { runCatching { workspace.enqueueTask(selectedProjectId, prompt) }.onSuccess { notice = "Задача сохранена локально" }.onFailure { notice = it.message ?: "Ошибка" }; prompt = ""; revision++ }, enabled = selectedProjectId.isNotBlank() && prompt.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Добавить в очередь") }
+                    tasks.take(12).forEach { InfoCard("Очередь · ${it.status}", it.prompt) }
+                    Text("Очередь пока не исполняется: локальный inference и исполнитель задач ещё не подключены.", color = Color(0xFFFFC58A), fontSize = 11.sp)
                 }
                 item {
-                    SectionTitle("КОМАНДА АГЕНТОВ · ПЛАН")
-                    InfoCard("Главный разработчик", "Архитектура, планирование, распределение задач и приёмка.")
-                    InfoCard("Архитектор", "Структура проекта и совместимость компонентов.")
-                    InfoCard("Инженер", "Реализация и интеграция.")
-                    InfoCard("Тестировщик", "Проверки, регрессия и анализ ошибок.")
-                    InfoCard("Специалист безопасности", "Зависимости, разрешения и границы изоляции.")
-                    InfoCard("До двух временных агентов", "Планируемые дополнительные роли при наличии ресурсов.")
+                    SectionTitle("ЛОКАЛЬНЫЕ ЧАТЫ")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { val chat = chats.createSession(); selectedChatId = chat.id; revision++ }, modifier = Modifier.weight(1f)) { Text("Новый чат") }
+                        OutlinedButton(onClick = { if (selectedChatId.isNotBlank()) { chats.append(selectedChatId, "system", "Чат сохранён локально."); revision++ } }, enabled = selectedChatId.isNotBlank(), modifier = Modifier.weight(1f)) { Text("Сохранить отметку") }
+                    }
+                    sessions.forEach { session ->
+                        TextButton(onClick = { selectedChatId = session.id; revision++ }) { Text(if (session.id == selectedChatId) "● " else "○ " + session.title, color = Color.White) }
+                    }
+                    messages.takeLast(30).forEach { message -> InfoCard(message.role, message.text) }
+                    OutlinedTextField(chatInput, { chatInput = it }, Modifier.fillMaxWidth(), minLines = 2, label = { Text("Сообщение") })
+                    Button(onClick = {
+                        if (selectedChatId.isBlank()) selectedChatId = chats.createSession().id
+                        chats.append(selectedChatId, "user", chatInput)
+                        chats.append(selectedChatId, "system", "Сообщение сохранено. Ответ ИИ недоступен: inference backend ещё не подключён.")
+                        chatInput = ""; revision++
+                    }, enabled = chatInput.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Сохранить сообщение") }
+                    Text("История чатов работает офлайн. Ответы модели пока не генерируются.", color = Color(0xFFFFC58A), fontSize = 11.sp)
                 }
                 item {
-                    SectionTitle("ПЕСОЧНИЦА И БЕЗОПАСНОСТЬ")
-                    InfoCard("Приватное рабочее пространство", workspace.workspacePath())
-                    InfoCard("Граница изоляции", "Файлы проекта изолированы от обычных файлов пользователя средствами Android. Запуск недоверенного кода пока отключён: для него потребуется отдельный ограниченный исполнитель.")
-                    Text("Версия 0.2.0 · Локальные проекты и очередь задач", color = Color.Gray, fontSize = 11.sp, modifier = Modifier.padding(vertical = 12.dp))
+                    SectionTitle("ЛОКАЛЬНАЯ МОДЕЛЬ")
+                    InfoCard("Импорт GGUF", "Файл копируется в приватное хранилище приложения, вычисляется SHA-256. Импорт не означает, что модель уже может запускаться.")
+                    Button(onClick = { modelPicker.launch(arrayOf("application/octet-stream", "*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("Импортировать файл модели") }
+                    ModelCatalog(context).models().forEach { InfoCard(it.name, "${it.sizeBytes / (1024 * 1024)} МБ · SHA-256 ${it.sha256.take(16)}…") }
+                }
+                item {
+                    SectionTitle("РЕСУРСЫ И СЕТЬ")
+                    InfoCard("Бюджет памяти: $memoryBudget ГБ", "Целевое ограничение планировщика. Android может завершить или ограничить процесс.")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { memoryBudget = (memoryBudget - 1).coerceAtLeast(4); config.memoryBudgetGb = memoryBudget }) { Text("−") }
+                        OutlinedButton(onClick = { memoryBudget = (memoryBudget + 1).coerceAtMost(8); config.memoryBudgetGb = memoryBudget }) { Text("+") }
+                    }
+                    InfoCard("Цель производительности: $targetFps FPS", "Это цель адаптации, не гарантия фактической частоты кадров.")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { targetFps = (targetFps - 5).coerceAtLeast(15); config.performanceTargetFps = targetFps }) { Text("−5") }
+                        OutlinedButton(onClick = { targetFps = (targetFps + 5).coerceAtMost(60); config.performanceTargetFps = targetFps }) { Text("+5") }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Разрешить сетевые инструменты", color = Color.White)
+                        Switch(checked = networkEnabled, onCheckedChange = { networkEnabled = it; config.allowNetworkTools = it })
+                    }
+                    Text("Сетевые инструменты по умолчанию выключены. Переключатель пока сохраняет настройку, но сетевой исполнитель не подключён.", color = Color.Gray, fontSize = 11.sp)
+                }
+                item {
+                    SectionTitle("АГЕНТЫ И БЕЗОПАСНОСТЬ")
+                    InfoCard("Главный разработчик", "Архитектура, планирование, распределение и приёмка.")
+                    DefaultAgentPlan.resident.forEach { InfoCard(it.title, it.responsibility) }
+                    InfoCard("Два временных слота", "Роли могут назначаться планировщиком после подключения настоящего оркестратора.")
+                    InfoCard("Приватная песочница", workspace.workspacePath())
+                    InfoCard("Безопасность", "Проекты находятся в приватной папке приложения. Недоверенный код не запускается; root-доступ и доступ ко всем файлам телефона не запрашиваются.")
+                    InfoCard("Состояние", notice)
+                    Text("Версия 0.3.0 · Проекты, архивы, чаты, каталог моделей и настройки", color = Color.Gray, fontSize = 11.sp, modifier = Modifier.padding(vertical = 12.dp))
                 }
             }
         }
