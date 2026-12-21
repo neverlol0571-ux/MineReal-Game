@@ -38,6 +38,8 @@ class GenerationCoordinator(
     @Volatile private var activeJob: Job? = null
     @Volatile private var loadedPath: String? = null
 
+    fun isLoaded(path: String): Boolean = runtime.isLoaded && loadedPath == path
+
     suspend fun loadSelected(path: String): Result<Unit> = mutex.withLock {
         if (!catalog.contains(path)) {
             val error = IllegalArgumentException("Файл модели отсутствует в приватном каталоге")
