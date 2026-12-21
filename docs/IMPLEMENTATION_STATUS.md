@@ -24,3 +24,10 @@
 - Chat history is persisted locally; the current UI clearly marks that generated AI replies are unavailable.
 - Project archives are imported only into app-private storage. Archive path traversal is rejected and extraction is capped at 512 MiB.
 - No root access or broad personal-file permission is requested.
+
+
+## Generation orchestration milestone
+- Added a streaming `ModelRuntime` contract with load, cancellation and unload lifecycle.
+- Added a single-flight `GenerationCoordinator` that validates model paths against the private catalog, bounds prompt history and output token limits, persists completed turns, and reports lifecycle states.
+- The active backend remains `UnavailableModelRuntime`; no local answer generation is claimed yet.
+- Reference Android implementation research: official llama.cpp Android example and NDK build guidance are documented in `docs/GENERATION_PIPELINE.md`. Native integration is the next major engineering block.
