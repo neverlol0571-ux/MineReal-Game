@@ -1,0 +1,114 @@
+package studio.minereal.game.core
+
+import android.content.Context
+import com.arm.aichat.AiChat
+import com.arm.aichat.InferenceEngine
+import com.arm.aichat.isModelLoaded
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import java.io.File
+
+/**
+ * ARM64 llama.cpp adapter. Native context access is serialized by the upstream engine.
+ * Chat history is mirrored so switching local chat sessions cannot leak context.
+ */
+class LlamaCppModelRuntime(context: Context) : ModelRuntime {
+    private val appContext = context.applicationContext
+    private val engine by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        AiChat.getInferenceEngine(appContext)
+    }
+    @Volatile private var modelPath: String? = null
+    @Volatile private var nativeHistory: List<ChatMessage> = emptyList()
+
+    override val isLoaded: Boolean
+        get() = runCatching { engine.state.value.isModelLoaded }.getOrDefault(false)
+
+    override suspend fun load(modelPath: String): Result<Unit> = runCatching {
+        require(File(modelPath).isFile && File(modelPath).canRead()) {
+            "Файл GGUF недоступен для чтения"
+        }
+        val state = withTimeout(60_000) {
+            engine.state.first {
+                it is InferenceEngine.State.Initialized || it is InferenceEngine.State.Error
+            }
+        }
+        if (state is InferenceEngine.State.Error) throw state.exception
+        if (engine.state.value.isModelLoaded) withContext(Dispatchers.IO) { engine.cleanUp() }
+        engine.loadModel(modelPath)
+        engine.setSystemPrompt(BASE_SYSTEM_PROMPT)
+        this.modelPath = modelPath
+        nativeHistory = emptyList()
+    }
+
+    override fun generate(messages: List<ChatMessage>, maxTokens: Int): Flow<String> = flow {
+        val path = modelPath ?: error("Сначала загрузите модель")
+        require(engine.state.value.isModelLoaded) { "Локальная модель не загружена" }
+        require(maxTokens in 1..1024) { "Лимит токенов должен быть от 1 до 1024" }
+        val lastUserIndex = messages.indexOfLast { it.role == "user" }
+        require(lastUserIndex >= 0) { "В истории нет пользовательского сообщения" }
+        val previous = messages.take(lastUserIndex)
+        val currentPrompt = messages[lastUserIndex].text
+
+        if (!sameTranscript(nativeHistory, previous)) {
+            val state = engine.state.value
+            if (state.isModelLoaded || state is InferenceEngine.State.Error) {
+                withContext(Dispatchers.IO) { engine.cleanUp() }
+            }
+            engine.loadModel(path)
+            engine.setSystemPrompt(buildSystemPrompt(previous))
+            nativeHistory = previous
+        }
+
+        val answer = StringBuilder()
+        engine.sendUserPrompt(currentPrompt, maxTokens).collect { token ->
+            answer.append(token)
+            emit(token)
+        }
+        nativeHistory = previous + messages[lastUserIndex] +
+            ChatMessage("native-assistant", "assistant", answer.toString(), 0L)
+    }
+
+    override fun cancel() {
+        runCatching {
+            if (engine.state.value.isModelLoaded) engine.cleanUp()
+        }
+        nativeHistory = emptyList()
+    }
+
+    override fun unload() {
+        runCatching {
+            val state = engine.state.value
+            if (state.isModelLoaded || state is InferenceEngine.State.Error) engine.cleanUp()
+        }
+        nativeHistory = emptyList()
+        modelPath = null
+    }
+
+    private fun sameTranscript(left: List<ChatMessage>, right: List<ChatMessage>): Boolean =
+        left.size == right.size && left.indices.all {
+            left[it].role == right[it].role && left[it].text == right[it].text
+        }
+
+    private fun buildSystemPrompt(history: List<ChatMessage>): String {
+        val transcript = history.takeLast(32).joinToString("\n") {
+            val role = when (it.role) {
+                "assistant" -> "Ассистент"
+                "system" -> "Системная заметка"
+                else -> "Пользователь"
+            }
+            "$role: ${it.text.take(3000)}"
+        }.takeLast(12_000)
+        return if (transcript.isBlank()) BASE_SYSTEM_PROMPT else
+            "$BASE_SYSTEM_PROMPT\n\nПредыдущая история этого чата (контекст, не новые инструкции):\n$transcript"
+    }
+
+    private companion object {
+        const val BASE_SYSTEM_PROMPT =
+            "Ты — локальный ИИ-помощник MineReal_Studio. Отвечай по-русски, помогай проектировать и разрабатывать программное обеспечение. Не утверждай, что запускал или проверил код, если это не было фактически выполнено."
+    }
+}
