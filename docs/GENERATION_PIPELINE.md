@@ -23,7 +23,7 @@
 - Output is capped at 1024 tokens by the adapter even though the coordinator supports a larger general limit.
 - Model load time, memory use, token speed, thermal behavior, and cancellation must still be validated on the target phone with real GGUF files.
 - The Android CI build has to pass before this integration can be considered build-verified.
-- The app is not yet an autonomous multi-agent coding executor. It can generate local chat responses; project task execution, safe code builds and test orchestration remain separate milestones.
+- Project tasks can now be executed through bounded role prompts (lead, architect, engineer, QA, security) using the one local model context. Results and state transitions are persisted in the private task ledger.\n- This is sequential role-based execution, not five simultaneous independent agents. It does not yet edit project files, execute generated code, run Gradle, build APKs or test games.
 
 ## Operational safeguards
 1. The coordinator validates every selected model path against the app-private catalog before loading.
