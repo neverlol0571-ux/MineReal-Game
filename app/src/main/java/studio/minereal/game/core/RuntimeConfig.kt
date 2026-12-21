@@ -1,11 +1,9 @@
 package studio.minereal.game.core
 
 import android.content.Context
+import java.io.File
 
-/**
- * User preferences are budgets, not hard reservations. Android can reclaim memory
- * and the app must reduce work under thermal or memory pressure.
- */
+/** Preferences are soft budgets; Android remains in control of process resources. */
 class RuntimeConfig(context: Context) {
     private val prefs = context.getSharedPreferences("runtime_config", Context.MODE_PRIVATE)
     var memoryBudgetGb: Int
@@ -17,4 +15,16 @@ class RuntimeConfig(context: Context) {
     var allowNetworkTools: Boolean
         get() = prefs.getBoolean("allow_network_tools", false)
         set(value) { prefs.edit().putBoolean("allow_network_tools", value).apply() }
+    var selectedModelPath: String
+        get() = prefs.getString("selected_model_path", "").orEmpty()
+        set(value) { prefs.edit().putString("selected_model_path", value).apply() }
+    var backgroundWorkEnabled: Boolean
+        get() = prefs.getBoolean("background_work_enabled", false)
+        set(value) { prefs.edit().putBoolean("background_work_enabled", value).apply() }
+
+    fun selectedModelIsValid(catalog: ModelCatalog): Boolean {
+        val path = selectedModelPath
+        return path.isNotBlank() && catalog.contains(path) &&
+            runCatching { File(path).isFile && File(path).length() > 0 }.getOrDefault(false)
+    }
 }
