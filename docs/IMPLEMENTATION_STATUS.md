@@ -3,7 +3,7 @@
 ## Implemented
 - Native Android app shell with Jetpack Compose and read-only RAM snapshot.
 - App-private workspace, local project creation and persistent task queue.
-- Persistent local chat sessions and message history.
+- Persistent local chat sessions and message history.\n- Durable project task orchestration ledger with dependency gating, explicit lifecycle transitions, bounded retries, cancellation and event journaling. One active task claim is enforced to match the single native model context.
 - Runtime preferences for a soft 4–8 GB memory budget, 15–60 FPS target and opt-in network-tools setting.
 - Project ZIP export and import through Android's Storage Access Framework. ZIP extraction rejects path traversal and caps extracted data at 512 MiB.
 - Local GGUF file import into app-private storage with SHA-256 integrity fingerprint, persistent selection, safe catalog validation and deletion.
@@ -15,10 +15,10 @@
 - Android CI configured with the required NDK and CMake versions.
 
 ## Not yet verified or not implemented
-- The new native ARM64 integration is awaiting its first CI build; do not treat it as build-verified until the workflow succeeds.
+- The native ARM64 integration is still awaiting a successful CI build; an earlier CI failure exposed an overly strict CMake source-match guard, which has now been corrected and is being rebuilt.
 - Runtime inference speed, peak memory, model compatibility, thermal behavior and stop responsiveness have not yet been measured on the target phone.
 - GPU/Vulkan/Adreno acceleration is not enabled; current integration targets the ARM64 CPU backend.
-- Autonomous agent orchestration, tool calling, agent-to-agent messaging and task execution.
+- Autonomous LLM agent orchestration, tool calling, agent-to-agent messaging and execution of claimed project tasks. The new orchestrator persists and validates task state only; it is not yet connected to model-driven agents.
 - Generated-code sandbox execution, Gradle builds, APK compilation or game testing from inside the app.
 - Full Android virtual machine, companion pairing, encrypted remote-control protocol or emulator loops.
 - Inference-aware thermal scheduling; current governor only computes conservative workload hints.
