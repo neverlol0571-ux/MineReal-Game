@@ -141,7 +141,7 @@ class StudioTaskOrchestrator(context: Context) {
     @Synchronized
     fun cancel(taskId: String): StudioTask =
         transition(taskId, setOf(StudioTaskState.QUEUED, StudioTaskState.BLOCKED, StudioTaskState.RUNNING),
-            StudioTaskState.CANCELLED, error = "Отменено пользователем")
+            StudioTaskState.CANCELLED, errorMessage = "Отменено пользователем")
 
     @Synchronized
     private fun transition(
@@ -149,7 +149,7 @@ class StudioTaskOrchestrator(context: Context) {
         allowed: Set<StudioTaskState>,
         target: StudioTaskState,
         result: String? = null,
-        error: String? = null,
+        errorMessage: String? = null,
         incrementAttempts: Boolean = false
     ): StudioTask {
         val array = read()
@@ -158,7 +158,7 @@ class StudioTaskOrchestrator(context: Context) {
         val old = decode(array.getJSONObject(index))
         require(old.state in allowed) { "Недопустимый переход: ${old.state} → $target" }
         val now = System.currentTimeMillis()
-        val updated = old.copy(state = target, result = result ?: old.result, error = error,
+        val updated = old.copy(state = target, result = result ?: old.result, error = errorMessage,
             attempts = old.attempts + if (incrementAttempts) 1 else 0, updatedAt = now)
         array.put(index, encode(updated))
         write(array)
