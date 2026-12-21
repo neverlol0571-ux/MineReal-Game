@@ -1,21 +1,25 @@
 # Implementation status
 
-## Implemented in the Android foundation
-- Native Android application shell using Kotlin and Jetpack Compose.
-- Read-only RAM telemetry from Android ActivityManager.
-- App-private workspace directory and atomic-ish JSON index persistence.
-- Local project creation with per-project metadata and README.
-- Persistent local task queue records.
-- Declared lead + four resident agent roles and two temporary role slots.
-- CI workflow for assembling a debug APK.
+## Implemented
+- Native Android app shell with Jetpack Compose and read-only RAM snapshot.
+- App-private workspace, local project creation and persistent task queue.
+- Persistent local chat sessions and message history.
+- Runtime preferences for a soft 4–8 GB memory budget, 15–60 FPS target and opt-in network-tools setting.
+- Project ZIP export and import through Android's Storage Access Framework. ZIP extraction rejects path traversal and caps extracted data at 512 MiB.
+- Local GGUF file import into app-private storage with SHA-256 integrity fingerprint and catalog listing.
+- Lead + four resident agent role definitions and two temporary role slots.
+- CI workflow for debug APK assembly.
 
-## Not implemented yet
-- Local LLM inference and model download/quantization management.
-- Actual agent execution, tool calling, agent-to-agent messaging and learning.
-- Safe execution of generated code, Gradle builds, games or APKs.
-- Full Android-like virtual environment.
-- Companion pairing, encrypted remote-control protocol and clients.
-- Automated emulator/device test loops.
-- Thermal telemetry and adaptive scheduling.
+## Explicitly not implemented
+- On-device LLM inference: no native backend or model execution is shipped yet.
+- Agent orchestration, autonomous task execution, tool calling or agent-to-agent messaging.
+- Generated-code execution, Gradle builds, APK compilation or game testing in a sandbox.
+- Full Android virtual machine, companion pairing, encrypted remote-control protocol or emulator loops.
+- Thermal-aware scheduler and live telemetry refresh.
 
-A queued task is currently persisted locally only. It is not executed by an AI model yet. The UI and status labels must preserve this distinction.
+## Safety and correctness boundaries
+- The memory budget and FPS target are preferences, not hardware reservations or performance guarantees.
+- Importing a GGUF file only stores and fingerprints it; it does not load or run the model.
+- Chat history is persisted locally; the current UI clearly marks that generated AI replies are unavailable.
+- Project archives are imported only into app-private storage. Archive path traversal is rejected and extraction is capped at 512 MiB.
+- No root access or broad personal-file permission is requested.
