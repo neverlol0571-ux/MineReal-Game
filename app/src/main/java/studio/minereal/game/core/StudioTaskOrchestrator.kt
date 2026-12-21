@@ -134,7 +134,7 @@ class StudioTaskOrchestrator(context: Context) {
         val canRetry = retry && task.attempts + 1 < maxAttempts
         val next = transition(taskId, setOf(StudioTaskState.RUNNING),
             if (canRetry) StudioTaskState.QUEUED else StudioTaskState.FAILED,
-            error = reason.take(4000), incrementAttempts = true)
+            errorMessage = reason.take(4000), incrementAttempts = true)
         return next
     }
 
