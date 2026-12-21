@@ -38,12 +38,12 @@ private fun MineRealApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var snapshot by remember { mutableStateOf(DeviceMonitor.snapshot(context)) }
-    val workspace = remember { WorkspaceRepository(context) }
+    val workspace = remember { WorkspaceRepository(context) }\n    val orchestrator = remember { StudioTaskOrchestrator(context) }
     val chats = remember { ConversationStore(context) }
     val config = remember { RuntimeConfig(context) }
     val modelCatalog = remember { ModelCatalog(context) }
     val modelRuntime = remember { LlamaCppModelRuntime(context) }
-    val generationCoordinator = remember { GenerationCoordinator(modelCatalog, chats, modelRuntime) }
+    val generationCoordinator = remember { GenerationCoordinator(modelCatalog, chats, modelRuntime) }\n    val taskExecution = remember { LocalTaskExecutionService(orchestrator, chats, generationCoordinator) }
     var generationBusy by remember { mutableStateOf(false) }
     var generatedDraft by remember { mutableStateOf("") }
     var revision by remember { mutableIntStateOf(0) }
@@ -59,7 +59,7 @@ private fun MineRealApp() {
     val projects = remember(revision) { workspace.projects() }
     val models = remember(revision) { modelCatalog.models() }
     val decision = remember(snapshot) { AdaptiveResourceGovernor.decide(snapshot, appInForeground = true) }
-    val tasks = remember(revision) { workspace.tasks() }
+    val tasks = remember(revision, selectedProjectId) { orchestrator.tasks(selectedProjectId) }
     val sessions = remember(revision) { chats.sessions() }
     val messages = remember(revision, selectedChatId) { chats.messages(selectedChatId) }
     val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -138,11 +138,47 @@ private fun MineRealApp() {
                     }
                 }
                 item {
-                    SectionTitle("ЗАДАЧИ ПРОЕКТА")
+                    SectionTitle("ЗАДАЧИ И АГЕНТЫ ПРОЕКТА")
                     OutlinedTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), minLines = 3, label = { Text("Задача для ИИ-разработчика") }, placeholder = { Text("Опиши приложение, игру или бота...") })
-                    Button(onClick = { runCatching { workspace.enqueueTask(selectedProjectId, prompt) }.onSuccess { notice = "Задача сохранена локально" }.onFailure { notice = it.message ?: "Ошибка" }; prompt = ""; revision++ }, enabled = selectedProjectId.isNotBlank() && prompt.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Добавить в очередь") }
-                    tasks.take(12).forEach { InfoCard("Очередь · ${it.status}", it.prompt) }
-                    Text("Очередь пока не исполняется: локальный inference и исполнитель задач ещё не подключены.", color = Color(0xFFFFC58A), fontSize = 11.sp)
+                    Button(onClick = {
+                        runCatching {
+                            val text = prompt.trim()
+                            val role = when {
+                                text.contains("тест", true) || text.contains("провер", true) -> "qa"
+                                text.contains("безопас", true) || text.contains("защит", true) -> "security"
+                                text.contains("архитект", true) || text.contains("структур", true) -> "architect"
+                                text.contains("код", true) || text.contains("реализ", true) || text.contains("добав", true) -> "engineer"
+                                else -> "lead"
+                            }
+                            orchestrator.enqueue(selectedProjectId, text, role)
+                        }.onSuccess { notice = "Задача добавлена агенту"; prompt = ""; revision++ }
+                         .onFailure { notice = it.message ?: "Ошибка" }
+                    }, enabled = selectedProjectId.isNotBlank() && prompt.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Добавить задачу агенту") }
+                    Button(onClick = {
+                        if (!config.selectedModelIsValid(modelCatalog)) {
+                            notice = "Сначала импортируй и выбери GGUF-модель"
+                        } else {
+                            generationBusy = true
+                            scope.launch {
+                                try {
+                                    if (!generationCoordinator.isLoaded(config.selectedModelPath)) {
+                                        generationCoordinator.loadSelected(config.selectedModelPath).getOrThrow()
+                                    }
+                                    val result = taskExecution.runBatch(selectedProjectId, 6)
+                                    notice = "Готово: ${result.completed}; ошибок: ${result.failed}; осталось: ${result.remaining}"
+                                    revision++
+                                } catch (error: Throwable) {
+                                    notice = error.message ?: "Ошибка выполнения очереди"
+                                } finally { generationBusy = false }
+                            }
+                        }
+                    }, enabled = selectedProjectId.isNotBlank() && !generationBusy && tasks.any { it.state == StudioTaskState.QUEUED }, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (generationBusy) "Агенты работают…" else "Выполнить очередь локальной моделью")
+                    }
+                    tasks.take(12).forEach { task ->
+                        InfoCard("${task.roleId} · ${task.state.name} · попыток ${task.attempts}", task.result ?: task.error ?: task.prompt)
+                    }
+                    Text("Роли используют одну локальную модель последовательно. Результаты сохраняются в журнал задач; автоматическое изменение файлов и сборка проектов пока не подключены.", color = Color(0xFFFFC58A), fontSize = 11.sp)
                 }
                 item {
                     SectionTitle("ЛОКАЛЬНЫЕ ЧАТЫ")
