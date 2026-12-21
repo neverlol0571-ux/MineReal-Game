@@ -42,7 +42,10 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
             }
         }
         if (state is InferenceEngine.State.Error) throw state.exception
-        if (engine.state.value.isModelLoaded) withContext(Dispatchers.IO) { engine.cleanUp() }
+        val currentState = engine.state.value
+        if (currentState.isModelLoaded || currentState is InferenceEngine.State.Error) {
+            withContext(Dispatchers.IO) { engine.cleanUp() }
+        }
         engine.loadModel(modelPath)
         engine.setSystemPrompt(BASE_SYSTEM_PROMPT)
         this.modelPath = modelPath
