@@ -1,19 +1,28 @@
 package studio.minereal.game.core
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+
 /**
- * Stable boundary for a future on-device inference backend (e.g. llama.cpp JNI).
- * This repository does not yet ship a model or native inference implementation.
+ * Streaming inference boundary. Implementations must serialize access to the native
+ * context, emit UTF-8 text deltas, and release native resources from unload().
  */
 interface ModelRuntime {
     val isLoaded: Boolean
     suspend fun load(modelPath: String): Result<Unit>
-    suspend fun generate(messages: List<ChatMessage>, maxTokens: Int = 512): Result<String>
+    fun generate(messages: List<ChatMessage>, maxTokens: Int = 512): Flow<String>
+    fun cancel()
     fun unload()
 }
 
+/** Explicit fallback until a real ARM64 inference library is bundled. */
 class UnavailableModelRuntime : ModelRuntime {
     override val isLoaded: Boolean = false
-    override suspend fun load(modelPath: String) = Result.failure<Unit>(IllegalStateException("Локальный inference backend ещё не подключён"))
-    override suspend fun generate(messages: List<ChatMessage>, maxTokens: Int) = Result.failure<String>(IllegalStateException("Модель не загружена"))
+    override suspend fun load(modelPath: String): Result<Unit> =
+        Result.failure(IllegalStateException("Локальный inference backend ещё не подключён"))
+    override fun generate(messages: List<ChatMessage>, maxTokens: Int): Flow<String> = flow {
+        throw IllegalStateException("Модель не загружена: inference backend недоступен")
+    }
+    override fun cancel() = Unit
     override fun unload() = Unit
 }
