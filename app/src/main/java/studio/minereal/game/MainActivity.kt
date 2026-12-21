@@ -23,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.collect
 import studio.minereal.game.core.*
 
 class MainActivity : ComponentActivity() {
@@ -41,6 +42,10 @@ private fun MineRealApp() {
     val chats = remember { ConversationStore(context) }
     val config = remember { RuntimeConfig(context) }
     val modelCatalog = remember { ModelCatalog(context) }
+    val modelRuntime = remember { LlamaCppModelRuntime(context) }
+    val generationCoordinator = remember { GenerationCoordinator(modelCatalog, chats, modelRuntime) }
+    var generationBusy by remember { mutableStateOf(false) }
+    var generatedDraft by remember { mutableStateOf("") }
     var revision by remember { mutableIntStateOf(0) }
     var projectName by remember { mutableStateOf("") }
     var prompt by remember { mutableStateOf("") }
@@ -150,13 +155,36 @@ private fun MineRealApp() {
                     }
                     messages.takeLast(30).forEach { message -> InfoCard(message.role, message.text) }
                     OutlinedTextField(chatInput, { chatInput = it }, Modifier.fillMaxWidth(), minLines = 2, label = { Text("Сообщение") })
+                    if (generatedDraft.isNotBlank()) InfoCard(if (generationBusy) "Ответ генерируется…" else "Последний ответ", generatedDraft)
                     Button(onClick = {
-                        if (selectedChatId.isBlank()) selectedChatId = chats.createSession().id
-                        chats.append(selectedChatId, "user", chatInput)
-                        chats.append(selectedChatId, "system", "Сообщение сохранено. Ответ ИИ недоступен: inference backend ещё не подключён.")
-                        chatInput = ""; revision++
-                    }, enabled = chatInput.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Сохранить сообщение") }
-                    Text("История чатов работает офлайн. Ответы модели пока не генерируются.", color = Color(0xFFFFC58A), fontSize = 11.sp)
+                        val targetChat = if (selectedChatId.isBlank()) chats.createSession().id else selectedChatId
+                        selectedChatId = targetChat
+                        val userPrompt = chatInput.trim()
+                        chatInput = ""
+                        generatedDraft = ""
+                        generationBusy = true
+                        scope.launch {
+                            try {
+                                if (!modelRuntime.isLoaded) {
+                                    val loadResult = generationCoordinator.loadSelected(config.selectedModelPath)
+                                    loadResult.getOrThrow()
+                                }
+                                generationCoordinator.stream(targetChat, userPrompt, 512).collect { piece ->
+                                    generatedDraft += piece
+                                }
+                                notice = "Ответ локальной модели сохранён"
+                                revision++
+                            } catch (error: Throwable) {
+                                notice = error.message ?: "Ошибка локальной генерации"
+                            } finally {
+                                generationBusy = false
+                            }
+                        }
+                    }, enabled = chatInput.isNotBlank() && !generationBusy && config.selectedModelIsValid(modelCatalog), modifier = Modifier.fillMaxWidth()) {
+                        Text(if (generationBusy) "Генерация…" else "Отправить локальной модели")
+                    }
+                    if (generationBusy) OutlinedButton(onClick = { generationCoordinator.cancel() }, modifier = Modifier.fillMaxWidth()) { Text("Остановить генерацию") }
+                    Text("Ответы создаются локально через llama.cpp. Первая загрузка модели может занять время и потребовать значительный объём ОЗУ.", color = Color(0xFFFFC58A), fontSize = 11.sp)
                 }
                 item {
                     SectionTitle("ЛОКАЛЬНАЯ МОДЕЛЬ")
@@ -183,7 +211,19 @@ private fun MineRealApp() {
                         }
                     }
                     InfoCard("Выбранная модель", if (config.selectedModelIsValid(modelCatalog)) models.first { it.path == config.selectedModelPath }.name else "Модель не выбрана")
-                    Text("Выбор модели сохраняется. Запуск GGUF пока недоступен: native inference backend ещё не включён.", color = Color(0xFFFFC58A), fontSize = 11.sp)
+                    Button(onClick = {
+                        generationBusy = true
+                        scope.launch {
+                            try {
+                                generationCoordinator.loadSelected(config.selectedModelPath).getOrThrow()
+                                notice = "Модель загружена в локальный движок"
+                            } catch (error: Throwable) {
+                                notice = error.message ?: "Не удалось загрузить модель"
+                            } finally { generationBusy = false }
+                        }
+                    }, enabled = config.selectedModelIsValid(modelCatalog) && !generationBusy, modifier = Modifier.fillMaxWidth()) { Text("Загрузить модель в память") }
+                    OutlinedButton(onClick = { scope.launch { generationCoordinator.unload(); notice = "Модель выгружена" } }, enabled = modelRuntime.isLoaded && !generationBusy, modifier = Modifier.fillMaxWidth()) { Text("Выгрузить модель") }
+                    Text(if (modelRuntime.isLoaded) "Состояние: модель загружена в память" else "Состояние: модель не загружена", color = Color(0xFFBDB4CA), fontSize = 11.sp)
                 }
                 item {
                     SectionTitle("РЕСУРСЫ И СЕТЬ")
