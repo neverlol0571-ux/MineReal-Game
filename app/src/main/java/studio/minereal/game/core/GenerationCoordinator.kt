@@ -1,0 +1,99 @@
+package studio.minereal.game.core
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+enum class GenerationPhase { IDLE, LOADING, GENERATING, COMPLETED, CANCELLED, FAILED }
+
+data class GenerationStatus(
+    val phase: GenerationPhase = GenerationPhase.IDLE,
+    val message: String = "",
+    val error: String? = null
+)
+
+/**
+ * Coordinates one model context and one active generation. This is deliberately
+ * single-flight: multiple concurrent native generations can corrupt or exhaust
+ * a small mobile model context.
+ */
+class GenerationCoordinator(
+    private val catalog: ModelCatalog,
+    private val conversations: ConversationStore,
+    private val runtime: ModelRuntime
+) {
+    private val mutex = Mutex()
+    private val mutableStatus = MutableStateFlow(GenerationStatus())
+    val status: StateFlow<GenerationStatus> = mutableStatus.asStateFlow()
+    @Volatile private var activeJob: Job? = null
+    @Volatile private var loadedPath: String? = null
+
+    suspend fun loadSelected(path: String): Result<Unit> = mutex.withLock {
+        if (!catalog.contains(path)) {
+            val error = IllegalArgumentException("Файл модели отсутствует в приватном каталоге")
+            mutableStatus.value = GenerationStatus(GenerationPhase.FAILED, error = error.message)
+            return@withLock Result.failure(error)
+        }
+        mutableStatus.value = GenerationStatus(GenerationPhase.LOADING, "Проверка и загрузка модели")
+        runtime.unload()
+        loadedPath = null
+        val result = runtime.load(path)
+        result.onSuccess {
+            loadedPath = path
+            mutableStatus.value = GenerationStatus(GenerationPhase.IDLE, "Модель загружена")
+        }.onFailure {
+            mutableStatus.value = GenerationStatus(GenerationPhase.FAILED, error = it.message)
+        }
+        result
+    }
+
+    fun stream(sessionId: String, prompt: String, maxTokens: Int = 512): Flow<String> = flow {
+        require(prompt.isNotBlank()) { "Пустой запрос" }
+        require(maxTokens in 1..4096) { "Недопустимый лимит токенов" }
+        require(runtime.isLoaded && loadedPath != null) { "Сначала загрузите локальную модель" }
+        conversations.append(sessionId, "user", prompt)
+        mutableStatus.value = GenerationStatus(GenerationPhase.GENERATING, "Модель генерирует ответ")
+        val history = conversations.messages(sessionId).takeLast(48)
+        val answer = StringBuilder()
+        try {
+            runtime.generate(history, maxTokens).collect { delta ->
+                if (delta.isNotEmpty()) {
+                    answer.append(delta)
+                    emit(delta)
+                }
+            }
+            if (answer.isNotEmpty()) conversations.append(sessionId, "assistant", answer.toString())
+            mutableStatus.value = GenerationStatus(GenerationPhase.COMPLETED, "Ответ сохранён")
+        } catch (cancelled: CancellationException) {
+            mutableStatus.value = GenerationStatus(GenerationPhase.CANCELLED, "Генерация остановлена")
+            throw cancelled
+        } catch (error: Throwable) {
+            mutableStatus.value = GenerationStatus(GenerationPhase.FAILED, error = error.message ?: "Ошибка генерации")
+            throw error
+        }
+    }.catch { error ->
+        if (error !is CancellationException) mutableStatus.value =
+            GenerationStatus(GenerationPhase.FAILED, error = error.message ?: "Ошибка генерации")
+        throw error
+    }
+
+    fun cancel() {
+        runtime.cancel()
+        activeJob?.cancel()
+        mutableStatus.value = GenerationStatus(GenerationPhase.CANCELLED, "Запрошена остановка")
+    }
+
+    suspend fun unload() = mutex.withLock {
+        cancel()
+        runtime.unload()
+        loadedPath = null
+        mutableStatus.value = GenerationStatus(GenerationPhase.IDLE, "Модель выгружена")
+    }
+}
