@@ -1,19 +1,28 @@
 # MineReal-Game
 
-MineReal_Studio's local-first Android AI development studio foundation.
+MineReal_Studio's local-first Android AI development studio.
 
-## Current capabilities
-- Native Kotlin + Jetpack Compose Android shell.
-- Local project workspace and persistent task queue.
-- Persistent chat history (AI inference not connected yet).
-- Project ZIP import/export through Android document picker.
-- GGUF model-file import with SHA-256 fingerprinting (model execution not connected).
-- Configurable soft memory budget (4–8 GB), target FPS (15–60), and opt-in network setting.
+## Current foundation
+- Kotlin + Jetpack Compose Android application.
+- Private project workspace, persistent task queue and ZIP import/export.
+- Local chat history.
+- GGUF model catalog with SHA-256 fingerprinting and private storage.
+- Pinned llama.cpp JNI integration for on-device ARM64 inference.
+- Model load/unload controls and streaming local chat UI.
+- RAM/thermal telemetry and advisory resource settings.
+- Network tools disabled by default.
 
-## Build
-Open in Android Studio with JDK 17 and Android SDK 36, or use the included GitHub Actions workflow.
+## Build requirements
+- JDK 17
+- Android SDK 36
+- Android NDK 29.0.13113456
+- CMake 3.31.6
+- Gradle 8.14.3
+- ARM64 Android device / `arm64-v8a` ABI
 
-## Important status
-This is an actively developed foundation, not a finished autonomous AI agent. No local LLM backend, autonomous task execution, untrusted-code runner, APK builder, or companion control app is implemented yet. The UI does not claim otherwise.
+The native build retrieves the pinned llama.cpp source revision through CMake FetchContent. The APK does not include a language model; import a compatible GGUF file in the app. Runtime inference is local.
 
-All project data and imported model files are stored in the app-private directory. The memory and FPS settings are targets only, not guarantees.
+## Current limitations
+The native integration has been committed, but its first CI build and on-device runtime tests are still pending. No token-speed or memory guarantees are made. GPU acceleration, autonomous agent orchestration, project task execution, code sandboxing, APK builds and companion control are not yet implemented.
+
+All project data and imported model files are stored in the app-private directory. Memory and FPS settings are advisory, not guarantees.
