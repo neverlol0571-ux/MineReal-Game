@@ -18,17 +18,35 @@ class ModelCatalog(private val context: Context) {
             runCatching { LocalModelFile(file.name, file.absolutePath, file.length(), sha256(file)) }.getOrNull()
         }?.sortedBy { it.name } ?: emptyList()
 
+    @Synchronized fun contains(path: String): Boolean {
+        val file = File(path)
+        return runCatching {
+            file.canonicalFile.parentFile == dir.canonicalFile && file.isFile &&
+                file.extension.equals("gguf", true) && file.length() > 0
+        }.getOrDefault(false)
+    }
+
+    @Synchronized fun delete(path: String): Boolean {
+        if (!contains(path)) return false
+        return File(path).delete()
+    }
+
     fun importModel(uri: Uri): String = runCatching {
         val display = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
             if (it.moveToFirst()) it.getString(0) else null
         } ?: "model.gguf"
         require(display.endsWith(".gguf", true)) { "Поддерживается импорт файлов GGUF" }
         val target = File(dir, "${UUID.randomUUID()}.gguf")
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            target.outputStream().buffered().use { output -> input.copyTo(output) }
-        } ?: error("Не удалось прочитать файл")
-        require(target.length() > 0) { "Файл пуст" }
-        "Модель импортирована: ${display.take(80)} · ${target.length() / (1024 * 1024)} МБ · SHA-256 ${sha256(target).take(16)}…"
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                target.outputStream().buffered().use { output -> input.copyTo(output) }
+            } ?: error("Не удалось прочитать файл")
+            require(target.length() > 0) { "Файл пуст" }
+            "Модель импортирована: ${display.take(80)} · ${target.length() / (1024 * 1024)} МБ · SHA-256 ${sha256(target).take(16)}…"
+        } catch (error: Throwable) {
+            target.delete()
+            throw error
+        }
     }.getOrElse { "Ошибка импорта модели: ${it.message}" }
 
     private fun sha256(file: File): String {
