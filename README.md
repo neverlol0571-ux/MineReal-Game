@@ -6,13 +6,16 @@ The primary product is one Android application (one main APK) for a POCO X8-clas
 
 ## Current status
 
-The repository now contains the first Android application foundation:
-- Kotlin + Jetpack Compose Android shell.
-- Initial device RAM telemetry.
-- Product architecture and security invariants.
-- GitHub Actions workflow for debug APK builds.
+The repository now contains a working Android shell and the first local workspace layer:
+- Kotlin + Jetpack Compose Android interface.
+- Read-only RAM telemetry.
+- App-private workspace directory and persistent project index.
+- Local project creation with project metadata and README files.
+- Persistent local task queue (tasks are stored, not executed yet).
+- Lead developer and four resident agent role definitions, with two temporary slots planned.
+- Architecture/security documentation and GitHub Actions debug-build workflow.
 
-This is an early development foundation, **not a finished AI assistant**. Local model inference, real agent orchestration, secure code execution, project persistence, APK build/test orchestration, and companion connectivity are not yet implemented. The UI intentionally does not pretend those systems are already working.
+This is still an early foundation, **not a finished AI assistant**. Local model inference, real agent execution, safe code execution, automated builds/tests and companion connectivity remain under development. The interface clearly labels queued tasks as not yet executed.
 
 ## Device target
 
