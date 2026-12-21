@@ -165,7 +165,7 @@ private fun MineRealApp() {
                         generationBusy = true
                         scope.launch {
                             try {
-                                if (!modelRuntime.isLoaded) {
+                                if (!generationCoordinator.isLoaded(config.selectedModelPath)) {
                                     val loadResult = generationCoordinator.loadSelected(config.selectedModelPath)
                                     loadResult.getOrThrow()
                                 }
