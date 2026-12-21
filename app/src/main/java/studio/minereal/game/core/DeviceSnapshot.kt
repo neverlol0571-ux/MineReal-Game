@@ -1,3 +1,10 @@
 package studio.minereal.game.core
 
-data class DeviceSnapshot(val totalRamMb: Long, val availableRamMb: Long, val lowMemory: Boolean)
+data class DeviceSnapshot(
+    val totalRamMb: Long,
+    val availableRamMb: Long,
+    val lowMemory: Boolean,
+    /** Android thermal status constants; -1 means unavailable on this OS. */
+    val thermalStatus: Int = -1,
+    val processPssMb: Long = 0
+)
