@@ -6,8 +6,9 @@
 - Persistent local chat sessions and message history.
 - Runtime preferences for a soft 4–8 GB memory budget, 15–60 FPS target and opt-in network-tools setting.
 - Project ZIP export and import through Android's Storage Access Framework. ZIP extraction rejects path traversal and caps extracted data at 512 MiB.
-- Local GGUF file import into app-private storage with SHA-256 integrity fingerprint and catalog listing.
+- Local GGUF file import into app-private storage with SHA-256 integrity fingerprint, persistent selection, safe catalog validation and deletion.
 - Lead + four resident agent role definitions and two temporary role slots.
+- Live five-second RAM/process-PSS/Android thermal telemetry and a conservative adaptive workload policy (agent concurrency/token hints).
 - CI workflow for debug APK assembly.
 
 ## Explicitly not implemented
@@ -15,7 +16,7 @@
 - Agent orchestration, autonomous task execution, tool calling or agent-to-agent messaging.
 - Generated-code execution, Gradle builds, APK compilation or game testing in a sandbox.
 - Full Android virtual machine, companion pairing, encrypted remote-control protocol or emulator loops.
-- Thermal-aware scheduler and live telemetry refresh.
+- Actual inference-aware thermal scheduler integration; the current governor only computes conservative hints for a future executor.
 
 ## Safety and correctness boundaries
 - The memory budget and FPS target are preferences, not hardware reservations or performance guarantees.
