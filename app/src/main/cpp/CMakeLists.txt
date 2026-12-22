@@ -79,8 +79,9 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_unload(JNIEnv * /*unused*/, job
 ]=])
 set(ANDROID_UNLOAD_NEW [=[
 Java_com_arm_aichat_internal_InferenceEngineImpl_unload(JNIEnv * /*unused*/, jobject /*unused*/) {
-    // Reset long-term & short-term states before releasing their backing context.
-    reset_long_term_states();
+    // The upstream reset helper touches the KV cache, so skip that part when
+    // model/context setup failed before a native context existed.
+    reset_long_term_states(g_context != nullptr);
     reset_short_term_states();
 
     // Release every partially initialized resource and clear global pointers so
