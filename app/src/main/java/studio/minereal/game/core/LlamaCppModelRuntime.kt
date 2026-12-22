@@ -50,8 +50,8 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
             }
             engine.loadModel(modelPath)
             engine.setSystemPrompt(BASE_SYSTEM_PROMPT)
-            this.modelPath = modelPath
             clearNativeMirror()
+            this.modelPath = modelPath
             Result.success(Unit)
         } catch (cancelled: CancellationException) {
             // Keep cancellation distinct from a normal load failure, and finish
@@ -59,13 +59,13 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
             withContext(NonCancellable) {
                 runCatching { cleanupNativeEngine() }
             }
-            clearNativeMirror()
+            clearModelState()
             throw cancelled
         } catch (error: Throwable) {
             withContext(NonCancellable) {
                 runCatching { cleanupNativeEngine() }
             }
-            clearNativeMirror()
+            clearModelState()
             Result.failure(error)
         }
     }
@@ -112,7 +112,7 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
         try {
             cleanupNativeEngine()
         } finally {
-            clearNativeMirror()
+            clearModelState()
         }
     }
 
@@ -129,6 +129,10 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
         nativeHistory = emptyList()
         nativeMemoryContext = null
         nativeProjectId = null
+    }
+
+    private fun clearModelState() {
+        clearNativeMirror()
         modelPath = null
     }
 
