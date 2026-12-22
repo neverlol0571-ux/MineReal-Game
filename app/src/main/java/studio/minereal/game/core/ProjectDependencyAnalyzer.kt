@@ -53,8 +53,11 @@ internal fun analyzeProjectDependencies(
         }
     }
     val modules = sources.filterKeys { it == "settings.gradle" || it == "settings.gradle.kts" }
-        .values.flatMap { Regex("include\\s*\\(\\s*[\"'](:[A-Za-z0-9_:-]+)[\"']\\s*\\)").findAll(it).map { m -> m.groupValues[1] }.toList() }
-        .distinct().sorted()
+        .values.flatMap { text ->
+            Regex("include\\s*\\(([^)]*)\\)").findAll(text).flatMap { call ->
+                Regex("[\"'](:[A-Za-z0-9_:-]+)[\"']").findAll(call.groupValues[1]).map { it.groupValues[1] }
+            }.toList()
+        }.distinct().sorted()
     return ProjectDependencyReport(sources.size, edges.toList().sortedWith(compareBy({ it.from }, { it.to })),
         unresolved.toList().sorted(), modules, truncated)
 }
