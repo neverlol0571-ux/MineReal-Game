@@ -1,6 +1,7 @@
 package studio.minereal.game.core
 
 import java.nio.file.Files
+import java.io.IOException
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -59,5 +60,30 @@ class UiEvolutionEngineTest {
         assertEquals(UiTheme.DEFAULT, engine.restorePrevious())
         assertEquals(UiTheme.DEFAULT, engine.current())
         assertEquals("Aurora Glass", engine.history().first().name)
+    }
+
+    @Test fun damagedThemeAndSettingsAreReportedWithoutOverwritingSourceFiles() {
+        val root = Files.createTempDirectory("ui-evolution-damaged").toFile()
+        val engine = UiEvolutionEngine(root)
+        val themeFile = java.io.File(root, "current-theme.json")
+        themeFile.writeText("{broken")
+        assertThrows(IOException::class.java) { engine.current() }
+        assertEquals("{broken", themeFile.readText())
+
+        val settingsFile = java.io.File(root, "settings.json")
+        settingsFile.writeText("{also-broken")
+        assertThrows(IOException::class.java) { engine.isAutomaticEnabled() }
+        assertThrows(IOException::class.java) { engine.setAutomaticEnabled(false) }
+        assertEquals("{also-broken", settingsFile.readText())
+    }
+
+    @Test fun damagedHistoryBlocksThemeReplacementAndRemainsUntouched() {
+        val root = Files.createTempDirectory("ui-evolution-history-damaged").toFile()
+        val engine = UiEvolutionEngine(root)
+        val historyFile = java.io.File(root, "history.json")
+        historyFile.writeText("[{broken]")
+        assertThrows(IOException::class.java) { engine.applyModelProposal(proposal()) }
+        assertEquals("[{broken]", historyFile.readText())
+        assertEquals(UiTheme.DEFAULT, engine.current())
     }
 }
