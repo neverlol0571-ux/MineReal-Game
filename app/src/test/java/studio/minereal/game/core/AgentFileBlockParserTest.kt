@@ -33,4 +33,23 @@ class AgentFileBlockParserTest {
         assertTrue(result.files.isEmpty())
         assertTrue(result.rejected.any { it.contains("незакрытый") })
     }
+
+    @Test fun rejectsOversizedFileBlock() {
+        val result = parser.parse("<<<FILE: large.txt>>>\n123456789\n<<<END_FILE>>>", maxBlockChars = 8)
+        assertTrue(result.files.isEmpty())
+        assertTrue(result.rejected.any { it.contains("размер блока") })
+    }
+
+    @Test fun rejectsTotalContentLimit() {
+        val input = "<<<FILE: A.txt>>>\n123456\n<<<END_FILE>>>\n<<<FILE: B.txt>>>\nabcdef\n<<<END_FILE>>>"
+        val result = parser.parse(input, maxBlockChars = 10, maxTotalChars = 10)
+        assertEquals(1, result.files.size)
+        assertTrue(result.rejected.any { it.contains("общий размер") })
+    }
+
+    @Test fun reportsStrayClosingMarker() {
+        val result = parser.parse("<<<END_FILE>>>")
+        assertTrue(result.files.isEmpty())
+        assertTrue(result.rejected.any { it.contains("закрывающий") })
+    }
 }
