@@ -19,6 +19,26 @@ class LocalTaskExecutionService(
     private val memory: ProjectMemoryStore
 ) {
     private val fileExecutor = AgentWorkspaceExecutor(workspace, backups)
+    /** Ask the local model for a bounded DAG plan, validate it, then persist it in one ledger write. */
+    suspend fun planAndQueue(projectId: String, goal: String): List<StudioTask> {
+        require(projectId.isNotBlank()) { "Сначала выбери проект" }
+        require(goal.isNotBlank() && goal.length <= 8000) { "Опиши задачу (до 8000 символов)" }
+        val chat = conversations.createSession("План разработки · " + goal.take(48))
+        val request = """
+            Ты — планировщик разработки MineReal_Studio. Составь исполнимый план для одной локальной LLM, которая выполняет задачи строго последовательно.
+            Верни только JSON-массив от 3 до 8 объектов, без Markdown и пояснений.
+            Каждый объект имеет поля: "role" (lead, architect, engineer, qa, security), "task" (конкретное самостоятельное задание на русском), "dependsOn" (массив нулевых индексов только более ранних этапов).
+            Включи архитектурный этап, этап реализации и обязательный этап qa. Добавляй security, если задача затрагивает данные, сеть, разрешения или доверие.
+            Каждый этап должен иметь проверяемый результат. Не заявляй о выполненных тестах или сборке. Не создавай циклических зависимостей.
+            ЦЕЛЬ ПОЛЬЗОВАТЕЛЯ:
+            $goal
+        """.trimIndent()
+        val output = StringBuilder()
+        generation.stream(chat.id, request, 1800).collect { output.append(it) }
+        require(output.isNotBlank()) { "Модель не сформировала план" }
+        val plan = TaskPlanParser.parse(output.toString())
+        return orchestrator.enqueuePlan(projectId, plan)
+    }
     suspend fun runBatch(projectId: String, maxTasks: Int = 6): TaskBatchResult {
         require(projectId.isNotBlank())
         require(maxTasks in 1..12)
