@@ -75,4 +75,37 @@ class StudioTaskOrchestratorTest {
         assertEquals(damaged, ledger.readText())
     }
 
+    @Test fun danglingDependencyIsRejectedWithoutDiscardingQueue() {
+        val root = root()
+        val ledger = File(root, "tasks.json")
+        val damaged = """[{"id":"task-a","projectId":"p","prompt":"task","roleId":"lead","state":"BLOCKED","dependencies":["missing"],"attempts":0,"createdAt":1,"updatedAt":1}]"""
+        ledger.writeText(damaged)
+        val store = StudioTaskOrchestrator(root)
+
+        assertThrows(IOException::class.java) { store.tasks() }
+        assertEquals(damaged, ledger.readText())
+    }
+
+    @Test fun cyclicDependencyGraphIsRejected() {
+        val root = root()
+        val ledger = File(root, "tasks.json")
+        val damaged = """[{"id":"a","projectId":"p","prompt":"A","roleId":"lead","state":"BLOCKED","dependencies":["b"],"attempts":0,"createdAt":1,"updatedAt":1},{"id":"b","projectId":"p","prompt":"B","roleId":"qa","state":"BLOCKED","dependencies":["a"],"attempts":0,"createdAt":1,"updatedAt":1}]"""
+        ledger.writeText(damaged)
+        val store = StudioTaskOrchestrator(root)
+
+        assertThrows(IOException::class.java) { store.tasks() }
+        assertEquals(damaged, ledger.readText())
+    }
+
+    @Test fun dependencyCannotCrossProjectBoundary() {
+        val root = root()
+        val ledger = File(root, "tasks.json")
+        val damaged = """[{"id":"a","projectId":"p1","prompt":"A","roleId":"lead","state":"QUEUED","dependencies":[],"attempts":0,"createdAt":1,"updatedAt":1},{"id":"b","projectId":"p2","prompt":"B","roleId":"qa","state":"BLOCKED","dependencies":["a"],"attempts":0,"createdAt":1,"updatedAt":1}]"""
+        ledger.writeText(damaged)
+        val store = StudioTaskOrchestrator(root)
+
+        assertThrows(IOException::class.java) { store.tasks() }
+        assertEquals(damaged, ledger.readText())
+    }
+
 }
