@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.File
@@ -25,7 +27,11 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
     private val engine by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         AiChat.getInferenceEngine(appContext)
     }
+    // Protects all suspending operations on the singleton native engine.
+    // cancel() deliberately stays non-suspending and only requests native stop.
+    private val operationMutex = Mutex()
     @Volatile private var modelPath: String? = null
+    @Volatile private var nativeContextInvalidated = false
     @Volatile private var nativeHistory: List<ChatMessage> = emptyList()
     @Volatile private var nativeMemoryContext: String? = null
     @Volatile private var nativeProjectId: String? = null
@@ -34,7 +40,8 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
         get() = modelPath != null && runCatching { engine.state.value.isModelLoaded }.getOrDefault(false)
 
     override suspend fun load(modelPath: String): Result<Unit> {
-        return try {
+        return operationMutex.withLock {
+            try {
             require(File(modelPath).isFile && File(modelPath).canRead()) {
                 "Файл GGUF недоступен для чтения"
             }
@@ -67,10 +74,12 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
             }
             clearModelState()
             Result.failure(error)
+            }
         }
     }
 
     override fun generate(messages: List<ChatMessage>, maxTokens: Int, projectId: String?): Flow<String> = flow {
+        operationMutex.withLock {
         val path = modelPath ?: error("Сначала загрузите модель")
         require(engine.state.value.isModelLoaded) { "Локальная модель не загружена" }
         require(maxTokens in 1..1024) { "Лимит токенов должен быть от 1 до 1024" }
@@ -80,7 +89,7 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
         val currentPrompt = messages[lastUserIndex].text
         val currentMemoryContext = memory.contextForProject(projectId, maxChars = 5000)
 
-        if (!sameTranscript(nativeHistory, previous) || nativeMemoryContext != currentMemoryContext || nativeProjectId != projectId) {
+        if (nativeContextInvalidated || !sameTranscript(nativeHistory, previous) || nativeMemoryContext != currentMemoryContext || nativeProjectId != projectId) {
             val state = engine.state.value
             if (state.isModelLoaded || state is InferenceEngine.State.Error) {
                 withContext(Dispatchers.IO) { engine.cleanUp() }
@@ -90,29 +99,39 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
             nativeHistory = previous
             nativeMemoryContext = currentMemoryContext
             nativeProjectId = projectId
+            nativeContextInvalidated = false
         }
 
         val answer = StringBuilder()
-        engine.sendUserPrompt(currentPrompt, maxTokens).collect { token ->
-            answer.append(token)
-            emit(token)
+        try {
+            engine.sendUserPrompt(currentPrompt, maxTokens).collect { token ->
+                answer.append(token)
+                emit(token)
+            }
+        } catch (cancelled: CancellationException) {
+            nativeContextInvalidated = true
+            throw cancelled
         }
         nativeHistory = previous + messages[lastUserIndex] +
             ChatMessage("native-assistant", "assistant", answer.toString(), 0L)
+        nativeContextInvalidated = false
+        }
     }
 
     override fun cancel() {
         // Set the native cooperative-stop flag synchronously. Do not schedule cleanUp:
         // a delayed cleanup could run after a new model has already been loaded.
         if (modelPath != null) engine.cancelGeneration()
-        clearNativeMirror()
+        nativeContextInvalidated = true
     }
 
     override suspend fun unload() {
+        operationMutex.withLock {
         try {
             cleanupNativeEngine()
         } finally {
             clearModelState()
+        }
         }
     }
 
@@ -129,6 +148,7 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
         nativeHistory = emptyList()
         nativeMemoryContext = null
         nativeProjectId = null
+        nativeContextInvalidated = false
     }
 
     private fun clearModelState() {
