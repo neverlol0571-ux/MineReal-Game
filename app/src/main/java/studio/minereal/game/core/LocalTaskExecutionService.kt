@@ -63,16 +63,31 @@ class LocalTaskExecutionService(
                 val memoryContext = memory.contextForProject(projectId).take(7000)
                 val projectFiles = runCatching { workspace.list(projectId).take(16) }.getOrDefault(emptyList())
                 val fileContext = buildString {
-                    appendLine("Доступные файлы проекта:")
+                    appendLine("Доступные файлы проекта (первый уровень):")
                     projectFiles.forEach { appendLine("- ${it.path}${if (it.directory) "/" else " (${it.sizeBytes} байт)"}") }
-                    projectFiles.filter { !it.directory && it.sizeBytes in 1..8192 && it.path.endsWith(".md", true) }
-                        .take(2).forEach { entry ->
-                            runCatching { workspace.read(projectId, entry.path) }.getOrNull()?.let {
-                                appendLine("\nСодержимое ${entry.path}:")
-                                appendLine(it.take(6000))
+                    val relevant = projectFiles.filter { entry ->
+                        !entry.directory && entry.sizeBytes in 1..12000 &&
+                            (entry.path.endsWith(".md", true) ||
+                             (task.roleId == "qa" && (entry.path.endsWith(".kt", true) ||
+                              entry.path.endsWith(".java", true) || entry.path.endsWith(".gradle.kts", true) ||
+                              entry.path.endsWith(".gradle", true) || entry.path.endsWith(".xml", true))))
+                    }.take(if (task.roleId == "qa") 5 else 2)
+                    var budget = if (task.roleId == "qa") 18000 else 8000
+                    relevant.forEach { entry ->
+                        if (budget > 0) {
+                            runCatching { workspace.read(projectId, entry.path) }.getOrNull()?.let { content ->
+                                val excerpt = content.take(minOf(6000, budget))
+                                appendLine("\nФрагмент ${entry.path}:")
+                                appendLine(excerpt)
+                                budget -= excerpt.length
                             }
                         }
+                    }
                 }
+                val qaEvidence = if (task.roleId == "qa") {
+                    "\nСТАТИЧЕСКАЯ ПРОВЕРКА РАБОЧЕЙ ОБЛАСТИ (не запускала код и тесты):\n" +
+                        BuildReadinessAnalyzer(workspace).inspect(projectId).render()
+                } else ""
                 val request = """
                     Ты — ${role.title} внутри MineReal-Game.
                     Если задача требует создать или изменить файлы, верни каждый файл отдельным блоком строго такого вида:
