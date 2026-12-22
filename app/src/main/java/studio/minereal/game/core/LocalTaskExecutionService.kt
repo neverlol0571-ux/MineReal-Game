@@ -7,8 +7,8 @@ data class TaskBatchResult(val completed: Int, val failed: Int, val remaining: I
 /**
  * Runs queued project tasks through the one loaded local model context.
  * Agent roles are bounded prompt profiles, not separate model processes.
- * Generated output is recorded as a task result; file edits/builds are not
- * performed until a separately permissioned workspace tool layer exists.
+ * Explicit generated FILE blocks are applied through bounded workspace tools.
+ * Generated code is never executed and no build is claimed.
  */
 class LocalTaskExecutionService(
     private val orchestrator: StudioTaskOrchestrator,
