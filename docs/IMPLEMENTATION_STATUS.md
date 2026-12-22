@@ -75,3 +75,9 @@
 - If any individual write fails, it attempts to restore every target path from the pre-change snapshot instead of leaving a known partial batch.
 - Rollback failure is reported explicitly; the retained snapshot remains available for manual recovery.
 - This is best-effort sequential recovery, not an atomic filesystem transaction. A process/device interruption during restore can still require manual recovery.
+
+## Static dependency graph
+- Added a bounded, read-only project dependency analyzer for Kotlin/Java imports and Gradle project-module references.
+- The analyzer traverses a capped workspace tree, limits source excerpts and total analysis input, and reports when the scan was truncated.
+- QA tasks receive the dependency report alongside static build-readiness evidence. The report explicitly does not claim that compilation or tests were executed.
+- Added JVM tests for source import edges, Gradle module dependencies and external imports.
