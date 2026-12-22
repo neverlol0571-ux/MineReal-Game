@@ -48,7 +48,9 @@ class ConversationStore internal constructor(private val root: File) {
             atomicWrite(File(dir, "session.json"), JSONObject().put("id", id).put("title", session.title).put("updatedAt", session.updatedAt).toString(2))
             atomicWrite(File(dir, "messages.json"), "[]")
         } catch (error: Exception) {
-            throw IOException("Не удалось инициализировать новый чат", error)
+            // This directory belongs only to the not-yet-created session.
+            dir.deleteRecursively()
+            throw IOException("Не удалось инициализировать новый чат; незавершённая сессия очищена", error)
         }
         return session
     }
