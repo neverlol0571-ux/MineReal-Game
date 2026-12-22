@@ -40,7 +40,7 @@ class GenerationCoordinatorTest {
             }
         }
         override fun cancel() { release.complete(Unit) }
-        override fun unload() { loaded = false }
+        override suspend fun unload() { loaded = false }
     }
 
     @Test fun concurrentCollectorsNeverEnterTheNativeRuntimeTogether() = runBlocking {
