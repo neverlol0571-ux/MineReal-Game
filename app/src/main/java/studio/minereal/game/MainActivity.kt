@@ -39,6 +39,7 @@ private fun MineRealApp() {
     val scope = rememberCoroutineScope()
     var snapshot by remember { mutableStateOf(DeviceMonitor.snapshot(context)) }
     val workspace = remember { WorkspaceRepository(context) }
+    val workspaceTools = remember { ProjectWorkspaceTools(context, workspace) }
     val orchestrator = remember { StudioTaskOrchestrator(context) }
     val chats = remember { ConversationStore(context) }
     val config = remember { RuntimeConfig(context) }
@@ -50,6 +51,9 @@ private fun MineRealApp() {
     var generatedDraft by remember { mutableStateOf("") }
     var revision by remember { mutableIntStateOf(0) }
     var projectName by remember { mutableStateOf("") }
+    var workspaceFilePath by remember { mutableStateOf("README.md") }
+    var workspaceFileContent by remember { mutableStateOf("") }
+    var workspaceEntries by remember { mutableStateOf(emptyList<WorkspaceEntry>()) }
     var prompt by remember { mutableStateOf("") }
     var chatInput by remember { mutableStateOf("") }
     var selectedProjectId by remember { mutableStateOf("") }
@@ -138,6 +142,46 @@ private fun MineRealApp() {
                             }
                         }
                     }
+                }
+                item {
+                    SectionTitle("ФАЙЛЫ ПРОЕКТА")
+                    if (selectedProjectId.isNotBlank()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = {
+                                runCatching { workspaceTools.list(selectedProjectId) }
+                                    .onSuccess { workspaceEntries = it; notice = "Файлов найдено: ${it.size}" }
+                                    .onFailure { notice = it.message ?: "Ошибка просмотра файлов" }
+                            }, modifier = Modifier.weight(1f)) { Text("Обновить список") }
+                            OutlinedButton(onClick = {
+                                runCatching { workspaceFileContent = workspaceTools.read(selectedProjectId, workspaceFilePath) }
+                                    .onSuccess { notice = "Файл открыт" }
+                                    .onFailure { notice = it.message ?: "Ошибка чтения" }
+                            }, modifier = Modifier.weight(1f)) { Text("Открыть файл") }
+                        }
+                        workspaceEntries.take(40).forEach { entry ->
+                            TextButton(onClick = {
+                                if (!entry.directory) {
+                                    workspaceFilePath = entry.path
+                                    runCatching { workspaceFileContent = workspaceTools.read(selectedProjectId, entry.path) }
+                                        .onFailure { notice = it.message ?: "Ошибка чтения" }
+                                } else {
+                                    notice = "Для вложенной папки укажи её путь вручную."
+                                }
+                            }) {
+                                Text((if (entry.directory) "ПАПКА · " else "ФАЙЛ · ") + entry.path, color = Color(0xFFD8C9F5))
+                            }
+                        }
+                        OutlinedTextField(workspaceFilePath, { workspaceFilePath = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Относительный путь") })
+                        OutlinedTextField(workspaceFileContent, { workspaceFileContent = it }, Modifier.fillMaxWidth().heightIn(min = 180.dp), minLines = 8, label = { Text("Содержимое файла") })
+                        Button(onClick = {
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) { workspaceTools.write(selectedProjectId, workspaceFilePath, workspaceFileContent) }
+                                notice = result.message
+                                if (result.success) workspaceEntries = withContext(Dispatchers.IO) { workspaceTools.list(selectedProjectId) }
+                            }
+                        }, enabled = selectedProjectId.isNotBlank() && workspaceFilePath.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Сохранить файл в проект") }
+                        Text("Редактор работает только внутри приватной папки выбранного проекта. Лимит записи — 256 КБ за файл.", color = Color.Gray, fontSize = 11.sp)
+                    } else InfoCard("Сначала выбери проект", "Файловая среда привязана к выбранному проекту.")
                 }
                 item {
                     SectionTitle("ЗАДАЧИ И АГЕНТЫ ПРОЕКТА")
