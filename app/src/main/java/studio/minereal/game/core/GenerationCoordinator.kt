@@ -66,7 +66,7 @@ class GenerationCoordinator(
             activeJob = coroutineContext[Job]
             try {
                 require(prompt.isNotBlank()) { "Пустой запрос" }
-                require(maxTokens in 1..4096) { "Недопустимый лимит токенов" }
+                require(maxTokens in 1..1024) { "Лимит токенов должен быть от 1 до 1024" }
                 require(runtime.isLoaded && loadedPath != null) { "Сначала загрузите локальную модель" }
                 conversations.append(sessionId, "user", prompt)
                 mutableStatus.value = GenerationStatus(GenerationPhase.GENERATING, "Модель генерирует ответ")
