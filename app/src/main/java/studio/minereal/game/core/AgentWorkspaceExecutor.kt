@@ -14,41 +14,49 @@ class AgentWorkspaceExecutor(
                 if (written.isEmpty() && rejected.isEmpty()) append("Модель не вернула файловых блоков; сохранён только текстовый результат.")
             }
     }
+
     private val parser = AgentFileBlockParser()
+
+    @Synchronized
     fun apply(projectId: String, generatedText: String, maxFiles: Int = 6): ApplyResult {
         val parsed = parser.parse(generatedText, maxFiles)
-        val written = mutableListOf<String>()
         val rejected = parsed.rejected.toMutableList()
-        // Treat malformed mixed output as one rejected transaction: never write only
-        // the valid subset when the model also emitted unsafe or broken file blocks.
+        // Never apply a valid subset when any block in the same model response is invalid.
         if (rejected.isNotEmpty()) {
             rejected += "Весь пакет файлов отклонён; исправь формат и отправь его заново."
             return ApplyResult(emptyList(), rejected, null)
         }
-        val backupId = if (parsed.files.isNotEmpty()) backups.create(projectId, parsed.files.map { it.path }).id else null
-        if (backupId != null && !backups.matchesCurrentState(projectId, backupId)) {
-            rejected += "Обнаружен конфликт: файлы изменились после создания резервной копии. Изменения агента не применены."
-            return ApplyResult(emptyList(), rejected, backupId)
+        if (parsed.files.isEmpty()) return ApplyResult(emptyList(), emptyList(), null)
+
+        val backup = try {
+            backups.create(projectId, parsed.files.map { it.path })
+        } catch (error: Exception) {
+            rejected += "Пакет не применён: не удалось создать резервную копию (${error.message ?: "ошибка"})."
+            return ApplyResult(emptyList(), rejected, null)
         }
+        if (!backups.matchesCurrentState(projectId, backup.id)) {
+            rejected += "Обнаружен конфликт: файлы изменились после создания резервной копии. Изменения агента не применены."
+            return ApplyResult(emptyList(), rejected, backup.id)
+        }
+
+        val written = mutableListOf<String>()
         for (block in parsed.files) {
             val result = workspace.write(projectId, block.path, block.content)
             if (result.success) {
                 written += block.path
-            } else {
-                rejected += block.path + " (" + result.message + ")"
-                // A multi-file agent change is treated as one logical operation.
-                // If any write fails, restore every path from the pre-change snapshot.
-                val rollback = runCatching { backups.restore(projectId, backupId!!) }
-                if (rollback.isSuccess) {
-                    rejected += "Изменения отменены: восстановлено исходное состояние всех файлов."
-                } else {
-                    rejected += "ВНИМАНИЕ: автоматический откат не завершился: " +
-                        (rollback.exceptionOrNull()?.message ?: "неизвестная ошибка")
-                }
-                written.clear()
-                break
+                continue
             }
+            rejected += block.path + " (" + result.message + ")"
+            val rollback = runCatching { backups.restore(projectId, backup.id) }
+            if (rollback.isSuccess) {
+                rejected += "Пакет отменён: исходное состояние файлов восстановлено."
+            } else {
+                rejected += "КРИТИЧЕСКАЯ ОШИБКА: автоматический откат не завершился: " +
+                    (rollback.exceptionOrNull()?.message ?: "неизвестная ошибка")
+            }
+            written.clear()
+            break
         }
-        return ApplyResult(written, rejected, backupId)
+        return ApplyResult(written, rejected, backup.id)
     }
 }
