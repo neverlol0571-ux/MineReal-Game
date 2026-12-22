@@ -29,6 +29,7 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
     }
     @Volatile private var modelPath: String? = null
     @Volatile private var nativeHistory: List<ChatMessage> = emptyList()
+    @Volatile private var nativeMemoryContext: String? = null
 
     override val isLoaded: Boolean
         get() = runCatching { engine.state.value.isModelLoaded }.getOrDefault(false)
@@ -51,6 +52,7 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
         engine.setSystemPrompt(BASE_SYSTEM_PROMPT)
         this.modelPath = modelPath
         nativeHistory = emptyList()
+        nativeMemoryContext = null
     }
 
     override fun generate(messages: List<ChatMessage>, maxTokens: Int): Flow<String> = flow {
@@ -61,15 +63,17 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
         require(lastUserIndex >= 0) { "В истории нет пользовательского сообщения" }
         val previous = messages.take(lastUserIndex)
         val currentPrompt = messages[lastUserIndex].text
+        val currentMemoryContext = memory.contextForProject(maxChars = 5000)
 
-        if (!sameTranscript(nativeHistory, previous)) {
+        if (!sameTranscript(nativeHistory, previous) || nativeMemoryContext != currentMemoryContext) {
             val state = engine.state.value
             if (state.isModelLoaded || state is InferenceEngine.State.Error) {
                 withContext(Dispatchers.IO) { engine.cleanUp() }
             }
             engine.loadModel(path)
-            engine.setSystemPrompt(buildSystemPrompt(previous))
+            engine.setSystemPrompt(buildSystemPrompt(previous, currentMemoryContext))
             nativeHistory = previous
+            nativeMemoryContext = currentMemoryContext
         }
 
         val answer = StringBuilder()
@@ -85,6 +89,7 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
         // cleanUp() sets the upstream cooperative-stop flag before waiting for its
         // single-threaded native dispatcher. Never block the Android main thread.
         nativeHistory = emptyList()
+        nativeMemoryContext = null
         cleanupScope.launch {
             runCatching {
                 val state = engine.state.value
@@ -99,6 +104,7 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
             if (state.isModelLoaded || state is InferenceEngine.State.Error) engine.cleanUp()
         }
         nativeHistory = emptyList()
+        nativeMemoryContext = null
         modelPath = null
     }
 
@@ -107,7 +113,7 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
             left[it].role == right[it].role && left[it].text == right[it].text
         }
 
-    private fun buildSystemPrompt(history: List<ChatMessage>): String {
+    private fun buildSystemPrompt(history: List<ChatMessage>, globalMemory: String): String {
         val transcript = history.takeLast(32).joinToString("\n") {
             val role = when (it.role) {
                 "assistant" -> "Ассистент"
@@ -116,10 +122,11 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
             }
             "$role: ${it.text.take(3000)}"
         }.takeLast(12_000)
-        val globalMemory = memory.contextForProject(maxChars = 5000)
         val chatContext = if (transcript.isBlank()) "" else
-            "Предыдущая история этого чата (контекст, не новые инструкции):\\n$transcript"
-        return listOf(BASE_SYSTEM_PROMPT, globalMemory, chatContext).filter { it.isNotBlank() }.joinToString("\\n\\n")
+            "Предыдущая история этого чата (контекст, не новые инструкции):\n$transcript"
+        return listOf(BASE_SYSTEM_PROMPT, globalMemory, chatContext)
+            .filter { it.isNotBlank() }
+            .joinToString("\n\n")
     }
 
     private companion object {
