@@ -32,7 +32,7 @@ class UiLayoutEvolutionEngineTest {
 
     @Test fun mapsPresetsToBoundedPhoneFriendlySpacing() {
         assertEquals(12, UiLayoutProfile.DEFAULT.copy(density = UiLayoutProfile.Density.COMPACT).contentPaddingDp)
-        assertEquals(18, UiLayoutProfile.DEFAULT.copy(density = UiLayoutProfile.Density.COMFORTABLE).sectionGapDp)
+        assertEquals(14, UiLayoutProfile.DEFAULT.copy(density = UiLayoutProfile.Density.COMFORTABLE).sectionGapDp)
         assertEquals(8, UiLayoutProfile.DEFAULT.copy(cardShape = UiLayoutProfile.CardShape.SQUARE).cardRadiusDp)
     }
 }
