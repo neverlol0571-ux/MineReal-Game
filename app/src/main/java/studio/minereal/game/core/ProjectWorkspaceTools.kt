@@ -72,6 +72,24 @@ class ProjectWorkspaceTools(context: Context, private val repository: WorkspaceR
     }
 
     @Synchronized
+    fun exists(projectId: String, relativePath: String): Boolean {
+        val root = projectRoot(projectId)
+        return resolve(root, relativePath, true).isFile
+    }
+
+    @Synchronized
+    fun delete(projectId: String, relativePath: String): WorkspaceOperationResult {
+        return try {
+            val file = resolve(projectRoot(projectId), relativePath, false)
+            require(file.isFile) { "Это не файл" }
+            require(file.delete()) { "Не удалось удалить файл" }
+            WorkspaceOperationResult(true, "Файл удалён: $relativePath")
+        } catch (error: Exception) {
+            WorkspaceOperationResult(false, error.message ?: "Ошибка удаления")
+        }
+    }
+
+    @Synchronized
     fun write(projectId: String, relativePath: String, content: String): WorkspaceOperationResult {
         return try {
             require(content.toByteArray(Charsets.UTF_8).size <= maxWriteBytes) { "Содержимое превышает лимит 256 КБ" }
