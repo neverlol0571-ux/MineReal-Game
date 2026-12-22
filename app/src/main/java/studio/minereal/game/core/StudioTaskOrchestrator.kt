@@ -143,9 +143,15 @@ class StudioTaskOrchestrator internal constructor(private val root: File) {
     @Synchronized
     fun recoverInterruptedTasks(projectId: String? = null): Int {
         val array = read()
+        // Validate the complete ledger before changing any task or writing audit events.
+        tasks()
         var recovered = 0
+        val recoveredIds = ArrayList<String>()
         for (index in 0 until array.length()) {
-            val item = decode(array.getJSONObject(index))
+            val item = try { decode(array.getJSONObject(index)) } catch (error: Exception) {
+                if (error is IOException) throw error
+                throw IOException("Не удалось восстановить задачу №${index + 1}; исходный файл сохранён", error)
+            }
             if (item.state != StudioTaskState.RUNNING || (projectId != null && item.projectId != projectId)) continue
             val updated = item.copy(
                 state = StudioTaskState.QUEUED,
@@ -153,10 +159,13 @@ class StudioTaskOrchestrator internal constructor(private val root: File) {
                 updatedAt = System.currentTimeMillis()
             )
             array.put(index, encode(updated))
-            record("recovered_after_process_stop", item.id, "RUNNING->QUEUED")
+            recoveredIds += item.id
             recovered++
         }
-        if (recovered > 0) write(array)
+        if (recovered > 0) {
+            write(array)
+            recoveredIds.forEach { record("recovered_after_process_stop", it, "RUNNING->QUEUED") }
+        }
         return recovered
     }
 
