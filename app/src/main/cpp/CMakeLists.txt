@@ -37,6 +37,20 @@ FetchContent_MakeAvailable(llama_cpp)
 set(LLAMA_ANDROID_CPP_DIR
     "${llama_cpp_SOURCE_DIR}/examples/llama.android/lib/src/main/cpp")
 
+# Upstream logging.h calls __android_log_is_loggable (API 30), while the app
+# supports API 26+. Keep the platform-aware check on API 30+, and use the
+# equivalent priority threshold on older Android releases.
+set(LLAMA_ANDROID_LOG_HEADER "${LLAMA_ANDROID_CPP_DIR}/logging.h")
+file(READ "${LLAMA_ANDROID_LOG_HEADER}" ANDROID_LOG_SOURCE)
+set(ANDROID_LOG_OLD "static inline int ai_should_log(int prio) {\n    return __android_log_is_loggable(prio, LOG_TAG, LOG_MIN_LEVEL);\n}")
+set(ANDROID_LOG_NEW "static inline int ai_should_log(int prio) {\n#if __ANDROID_API__ >= 30\n    return __android_log_is_loggable(prio, LOG_TAG, LOG_MIN_LEVEL);\n#else\n    return prio >= LOG_MIN_LEVEL;\n#endif\n}")
+string(FIND "${ANDROID_LOG_SOURCE}" "${ANDROID_LOG_OLD}" ANDROID_LOG_PATCH_POSITION)
+if(ANDROID_LOG_PATCH_POSITION EQUAL -1)
+    message(FATAL_ERROR "Pinned llama.cpp Android logging implementation changed")
+endif()
+string(REPLACE "${ANDROID_LOG_OLD}" "${ANDROID_LOG_NEW}" ANDROID_LOG_SOURCE "${ANDROID_LOG_SOURCE}")
+file(WRITE "${LLAMA_ANDROID_LOG_HEADER}" "${ANDROID_LOG_SOURCE}")
+
 # Keep the initial mobile context conservative. The source pin is fixed, so this
 # guarded patch fails loudly if upstream changes the expected constant.
 file(READ "${LLAMA_ANDROID_CPP_DIR}/ai_chat.cpp" AI_CHAT_SOURCE)
