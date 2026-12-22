@@ -75,9 +75,9 @@ private fun MineRealApp() {
     var chatInput by remember { mutableStateOf("") }
     var selectedProjectId by remember { mutableStateOf("") }
     var selectedChatId by remember { mutableStateOf("") }
-    var uiTheme by remember { mutableStateOf(uiEvolution.current()) }
-    var uiLayout by remember { mutableStateOf(uiLayoutEvolution.current()) }
-    var automaticUiEvolution by remember { mutableStateOf(uiEvolution.isAutomaticEnabled()) }
+    var uiTheme by remember { mutableStateOf(runCatching { uiEvolution.current() }.getOrDefault(UiTheme.DEFAULT)) }
+    var uiLayout by remember { mutableStateOf(runCatching { uiLayoutEvolution.current() }.getOrDefault(UiLayoutProfile.DEFAULT)) }
+    var automaticUiEvolution by remember { mutableStateOf(runCatching { uiEvolution.isAutomaticEnabled() }.getOrDefault(true)) }
     var memoryForProject by remember { mutableStateOf(false) }
     var memoryTitle by remember { mutableStateOf("") }
     var memoryContent by remember { mutableStateOf("") }
@@ -483,15 +483,17 @@ private fun MineRealApp() {
                             Text("Автоматически улучшать интерфейс", color = Color.White)
                             Text("Не чаще одного раза в 12 часов после обычного ответа ИИ", color = Color.Gray, fontSize = 11.sp)
                         }
-                        Switch(checked = automaticUiEvolution, onCheckedChange = {
-                            automaticUiEvolution = it
-                            uiEvolution.setAutomaticEnabled(it)
+                        Switch(checked = automaticUiEvolution, onCheckedChange = { enabled ->
+                            runCatching { uiEvolution.setAutomaticEnabled(enabled) }
+                                .onSuccess { automaticUiEvolution = enabled; notice = "Автоулучшение интерфейса обновлено" }
+                                .onFailure { notice = it.message ?: "Не удалось сохранить настройку автоулучшения" }
                         })
                     }
                     OutlinedButton(onClick = {
-                        uiTheme = uiEvolution.restorePrevious() ?: uiTheme
-                        notice = "Предыдущая тема восстановлена"
-                    }, enabled = uiEvolution.history().isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+                        runCatching { uiEvolution.restorePrevious() }
+                            .onSuccess { previous -> if (previous != null) { uiTheme = previous; notice = "Предыдущая тема восстановлена" } else notice = "История тем пуста" }
+                            .onFailure { notice = it.message ?: "Не удалось восстановить тему" }
+                    }, enabled = runCatching { uiEvolution.history().isNotEmpty() }.getOrDefault(false), modifier = Modifier.fillMaxWidth()) {
                         Text("Вернуть предыдущий дизайн")
                     }
                     Text("ИИ меняет только безопасные параметры темы. Он не переписывает сам себя, не меняет логику экранов и не запускает сгенерированный код.", color = Color(0xFFFFC58A), fontSize = 11.sp)
@@ -522,9 +524,10 @@ private fun MineRealApp() {
                         Text(if (generationBusy) "Модель работает…" else "Попросить ИИ изменить компоновку")
                     }
                     OutlinedButton(onClick = {
-                        uiLayout = uiLayoutEvolution.restorePrevious() ?: uiLayout
-                        notice = "Предыдущая компоновка восстановлена"
-                    }, enabled = uiLayoutEvolution.history().isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+                        runCatching { uiLayoutEvolution.restorePrevious() }
+                            .onSuccess { previous -> if (previous != null) { uiLayout = previous; notice = "Предыдущая компоновка восстановлена" } else notice = "История компоновки пуста" }
+                            .onFailure { notice = it.message ?: "Не удалось восстановить компоновку" }
+                    }, enabled = runCatching { uiLayoutEvolution.history().isNotEmpty() }.getOrDefault(false), modifier = Modifier.fillMaxWidth()) {
                         Text("Откатить компоновку")
                     }
                     Text("Модель выбирает только плотность, стиль заголовка и форму карточек. Произвольный Compose-код не генерируется и не выполняется.", color = Color(0xFFFFC58A), fontSize = 11.sp)
