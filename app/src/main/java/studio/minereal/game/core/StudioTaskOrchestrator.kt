@@ -130,7 +130,31 @@ class StudioTaskOrchestrator internal constructor(private val root: File) {
                 throw IOException("Не удалось прочитать задачу №${i + 1}; исходный файл сохранён", error)
             }
         }.also { all ->
-            if (all.map { it.id }.distinct().size != all.size) throw IOException("В очереди обнаружены повторяющиеся ID задач; исходный файл сохранён")
+            val byId = all.associateBy { it.id }
+            if (byId.size != all.size) throw IOException("В очереди обнаружены повторяющиеся ID задач; исходный файл сохранён")
+            all.forEach { task ->
+                if (residentAgents.none { it.roleId == task.roleId }) {
+                    throw IOException("У задачи ${task.id} указана неизвестная роль агента; исходный файл сохранён")
+                }
+                task.dependencies.forEach { dependencyId ->
+                    val dependency = byId[dependencyId]
+                        ?: throw IOException("У задачи ${task.id} отсутствует зависимость $dependencyId; исходный файл сохранён")
+                    if (dependency.projectId != task.projectId || dependency.id == task.id) {
+                        throw IOException("У задачи ${task.id} некорректная зависимость $dependencyId; исходный файл сохранён")
+                    }
+                }
+            }
+            // Validate the complete dependency graph, not just each edge.
+            val visiting = HashSet<String>()
+            val visited = HashSet<String>()
+            fun visit(taskId: String) {
+                if (taskId in visited) return
+                if (!visiting.add(taskId)) throw IOException("В очереди обнаружен цикл зависимостей; исходный файл сохранён")
+                byId.getValue(taskId).dependencies.forEach(::visit)
+                visiting.remove(taskId)
+                visited.add(taskId)
+            }
+            all.forEach { visit(it.id) }
         }.filter { projectId == null || it.projectId == projectId }
             .sortedBy { it.createdAt }
     }
