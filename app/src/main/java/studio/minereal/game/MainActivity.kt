@@ -42,6 +42,7 @@ private fun MineRealApp() {
     val workspaceTools = remember { ProjectWorkspaceTools(context, workspace) }
     val backupStore = remember { ProjectFileBackupStore(context, workspaceTools) }
     val projectInspector = remember { WorkspaceProjectInspector(workspaceTools) }
+    val buildReadinessAnalyzer = remember { BuildReadinessAnalyzer(workspaceTools) }
     val orchestrator = remember { StudioTaskOrchestrator(context) }
     val chats = remember { ConversationStore(context) }
     val config = remember { RuntimeConfig(context) }
@@ -60,6 +61,8 @@ private fun MineRealApp() {
     var rollbackCandidate by remember { mutableStateOf<ProjectFileBackupStore.Backup?>(null) }
     var inspectionReport by remember { mutableStateOf("") }
     var inspectionBusy by remember { mutableStateOf(false) }
+    var buildReadinessReport by remember { mutableStateOf("") }
+    var buildReadinessBusy by remember { mutableStateOf(false) }
     var prompt by remember { mutableStateOf("") }
     var chatInput by remember { mutableStateOf("") }
     var selectedProjectId by remember { mutableStateOf("") }
@@ -162,6 +165,16 @@ private fun MineRealApp() {
                             Text(if (inspectionBusy) "Проверка проекта…" else "Проверить структуру и сборку")
                         }
                         if (inspectionReport.isNotBlank()) InfoCard("Диагностика проекта", inspectionReport)
+                        OutlinedButton(onClick = {
+                            if (!buildReadinessBusy) scope.launch {
+                                buildReadinessBusy = true
+                                buildReadinessReport = withContext(Dispatchers.IO) { buildReadinessAnalyzer.inspect(selectedProjectId).render() }
+                                buildReadinessBusy = false
+                            }
+                        }, enabled = !buildReadinessBusy, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (buildReadinessBusy) "Подготовка проверки…" else "Проверить готовность к сборке APK")
+                        }
+                        if (buildReadinessReport.isNotBlank()) InfoCard("Готовность к сборке", buildReadinessReport)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = {
                                 runCatching { workspaceTools.list(selectedProjectId) }
