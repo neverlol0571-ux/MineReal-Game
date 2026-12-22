@@ -12,6 +12,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -122,12 +124,32 @@ private fun MineRealApp() {
                     }
                 }
                 item {
-                    Row(Modifier.fillMaxWidth().background(Color(0xFF171522), RoundedCornerShape(16.dp)).padding(5.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        listOf("chat" to "Чат", "video" to "Видео", "device" to "Нагрузка", "studio" to "Студия", "settings" to "Ещё").forEach { (key, label) ->
-                            val active = selectedTab == key
-                            TextButton(onClick = { selectedTab = key }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 3.dp, vertical = 8.dp)) {
-                                Text(label, color = if (active) Color(0xFFFFA45C) else Color(0xFFBDB4CA), fontSize = 11.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
-                            }
+                    NavigationBar(
+                        modifier = Modifier.fillMaxWidth(),
+                        containerColor = Color(0xFF171522),
+                        tonalElevation = 0.dp
+                    ) {
+                        listOf(
+                            Triple("chat", "Чат", Icons.Filled.Chat),
+                            Triple("video", "Видео", Icons.Filled.Movie),
+                            Triple("device", "Нагрузка", Icons.Filled.Memory),
+                            Triple("studio", "Студия", Icons.Filled.Code),
+                            Triple("settings", "Ещё", Icons.Filled.Settings)
+                        ).forEach { (key, label, icon) ->
+                            NavigationBarItem(
+                                selected = selectedTab == key,
+                                onClick = { selectedTab = key },
+                                icon = { Icon(icon, contentDescription = label) },
+                                label = { Text(label, fontSize = 10.sp) },
+                                alwaysShowLabel = true,
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = Color(0xFFFFA45C),
+                                    selectedTextColor = Color(0xFFFFA45C),
+                                    indicatorColor = Color(0xFF342052),
+                                    unselectedIconColor = Color(0xFFBDB4CA),
+                                    unselectedTextColor = Color(0xFFBDB4CA)
+                                )
+                            )
                         }
                     }
                 }
