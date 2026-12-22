@@ -61,7 +61,9 @@ class LocalTaskExecutionService(
                     else -> "Роль: главный разработчик. Скоординируй решение, сформируй итоговый план и критерии готовности."
                 }
                 val memoryContext = memory.contextForProject(projectId).take(7000)
-                val projectFiles = runCatching { workspace.list(projectId).take(16) }.getOrDefault(emptyList())
+                // A failed directory listing must stop this task. Treating an I/O
+                // failure as an empty project would make the model work without context.
+                val projectFiles = workspace.list(projectId).take(16)
                 val fileContext = buildString {
                     appendLine("Доступные файлы проекта (первый уровень):")
                     projectFiles.forEach { appendLine("- ${it.path}${if (it.directory) "/" else " (${it.sizeBytes} байт)"}") }
@@ -75,12 +77,11 @@ class LocalTaskExecutionService(
                     var budget = if (task.roleId == "qa") 18000 else 8000
                     relevant.forEach { entry ->
                         if (budget > 0) {
-                            runCatching { workspace.read(projectId, entry.path) }.getOrNull()?.let { content ->
-                                val excerpt = content.take(minOf(6000, budget))
-                                appendLine("\nФрагмент ${entry.path}:")
-                                appendLine(excerpt)
-                                budget -= excerpt.length
-                            }
+                            val content = workspace.read(projectId, entry.path)
+                            val excerpt = content.take(minOf(6000, budget))
+                            appendLine("\nФрагмент ${entry.path}:")
+                            appendLine(excerpt)
+                            budget -= excerpt.length
                         }
                     }
                 }
