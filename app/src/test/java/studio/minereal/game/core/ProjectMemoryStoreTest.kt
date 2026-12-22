@@ -34,7 +34,7 @@ class ProjectMemoryStoreTest {
         val root = Files.createTempDirectory("minereal-memory-corrupt").toFile()
         val store = ProjectMemoryStore(root)
         val memoryFile = java.io.File(root, "global.json")
-        val damagedContent = """[{"id":"recoverable-but-truncated""""
+        val damagedContent = "[{\"id\":\"recoverable-but-truncated"
         memoryFile.writeText(damagedContent)
 
         assertThrows(org.json.JSONException::class.java) {
