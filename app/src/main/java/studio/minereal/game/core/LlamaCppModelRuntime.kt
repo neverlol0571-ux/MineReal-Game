@@ -4,10 +4,7 @@ import android.content.Context
 import com.arm.aichat.AiChat
 import com.arm.aichat.InferenceEngine
 import com.arm.aichat.isModelLoaded
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
@@ -22,7 +19,6 @@ import java.io.File
  */
 class LlamaCppModelRuntime(context: Context) : ModelRuntime {
     private val appContext = context.applicationContext
-    private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val memory = ProjectMemoryStore(appContext)
     private val engine by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         AiChat.getInferenceEngine(appContext)
@@ -86,16 +82,11 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
     }
 
     override fun cancel() {
-        // cleanUp() sets the upstream cooperative-stop flag before waiting for its
-        // single-threaded native dispatcher. Never block the Android main thread.
+        // Set the native cooperative-stop flag synchronously. Do not schedule cleanUp:
+        // a delayed cleanup could run after a new model has already been loaded.
+        if (modelPath != null) engine.cancelGeneration()
         nativeHistory = emptyList()
         nativeMemoryContext = null
-        cleanupScope.launch {
-            runCatching {
-                val state = engine.state.value
-                if (state.isModelLoaded || state is InferenceEngine.State.Error) engine.cleanUp()
-            }
-        }
     }
 
     override fun unload() {
