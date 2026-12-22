@@ -38,12 +38,14 @@ private fun MineRealApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var snapshot by remember { mutableStateOf(DeviceMonitor.snapshot(context)) }
-    val workspace = remember { WorkspaceRepository(context) }\n    val orchestrator = remember { StudioTaskOrchestrator(context) }
+    val workspace = remember { WorkspaceRepository(context) }
+    val orchestrator = remember { StudioTaskOrchestrator(context) }
     val chats = remember { ConversationStore(context) }
     val config = remember { RuntimeConfig(context) }
     val modelCatalog = remember { ModelCatalog(context) }
     val modelRuntime = remember { LlamaCppModelRuntime(context) }
-    val generationCoordinator = remember { GenerationCoordinator(modelCatalog, chats, modelRuntime) }\n    val taskExecution = remember { LocalTaskExecutionService(orchestrator, chats, generationCoordinator) }
+    val generationCoordinator = remember { GenerationCoordinator(modelCatalog, chats, modelRuntime) }
+    val taskExecution = remember { LocalTaskExecutionService(orchestrator, chats, generationCoordinator) }
     var generationBusy by remember { mutableStateOf(false) }
     var generatedDraft by remember { mutableStateOf("") }
     var revision by remember { mutableIntStateOf(0) }
