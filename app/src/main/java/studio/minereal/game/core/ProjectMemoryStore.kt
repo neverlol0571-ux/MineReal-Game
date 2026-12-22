@@ -23,6 +23,7 @@ data class MemoryEntry(
  * Entries are user-authored; the model cannot silently promote chat text into memory.
  */
 class ProjectMemoryStore(private val root: File) {
+    companion object { private const val MAX_MEMORY_FILE_BYTES = 1024 * 1024L }
     constructor(context: Context) : this(File(context.filesDir, "minereal_workspace/memory"))
 
     init { root.mkdirs() }
