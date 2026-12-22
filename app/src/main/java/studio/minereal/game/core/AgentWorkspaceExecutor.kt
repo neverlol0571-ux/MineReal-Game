@@ -22,7 +22,22 @@ class AgentWorkspaceExecutor(
         val backupId = if (parsed.files.isNotEmpty()) backups.create(projectId, parsed.files.map { it.path }).id else null
         parsed.files.forEach { block ->
             val result = workspace.write(projectId, block.path, block.content)
-            if (result.success) written += block.path else rejected += block.path + " (" + result.message + ")"
+            if (result.success) {
+                written += block.path
+            } else {
+                rejected += block.path + " (" + result.message + ")"
+                // A multi-file agent change is treated as one logical operation.
+                // If any write fails, restore every path from the pre-change snapshot.
+                val rollback = runCatching { backups.restore(projectId, backupId!!) }
+                if (rollback.isSuccess) {
+                    rejected += "Изменения отменены: восстановлено исходное состояние всех файлов."
+                } else {
+                    rejected += "ВНИМАНИЕ: автоматический откат не завершился: " +
+                        (rollback.exceptionOrNull()?.message ?: "неизвестная ошибка")
+                }
+                written.clear()
+                break
+            }
         }
         return ApplyResult(written, rejected, backupId)
     }
