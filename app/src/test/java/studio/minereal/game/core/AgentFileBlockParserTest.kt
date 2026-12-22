@@ -48,7 +48,7 @@ class AgentFileBlockParserTest {
     }
 
     @Test fun rejectsWholeMixedOutputWhenOneFileBlockIsMalformed() {
-        val input = "<<<FILE: Good.kt>>>\\nfun main() = Unit\\n<<<END_FILE>>>\\n<<<FILE: ../escape.kt>>>\\nnope\\n<<<END_FILE>>>"
+        val input = "<<<FILE: Good.kt>>>\nfun main() = Unit\n<<<END_FILE>>>\n<<<FILE: ../escape.kt>>>\nnope\n<<<END_FILE>>>"
         val result = parser.parse(input)
         assertEquals(1, result.files.size)
         assertEquals(1, result.rejected.size)
