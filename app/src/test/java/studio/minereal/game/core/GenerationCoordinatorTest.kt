@@ -60,6 +60,12 @@ class GenerationCoordinatorTest {
         val coordinator = GenerationCoordinator(catalog, conversations, runtime)
 
         assertTrue(coordinator.loadSelected(model.absolutePath).isSuccess)
+        val invalidLimit = runCatching {
+            coordinator.stream(firstSession.id, "too many tokens", 1025).collect { }
+        }
+        assertTrue(invalidLimit.exceptionOrNull() is IllegalArgumentException)
+        assertEquals(0, runtime.active.get())
+
         val first = async(Dispatchers.Default) {
             coordinator.stream(firstSession.id, "first", 16).collect { }
         }
