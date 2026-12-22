@@ -40,6 +40,29 @@ class ProjectFileBackupStore(context: Context, private val workspace: ProjectWor
             }.getOrNull() }.sortedByDescending { it.createdAt }
     }
 
+    /**
+     * Detects edits made after the snapshot was taken but before the agent batch
+     * begins writing. This is a conservative conflict guard, not a filesystem lock.
+     */
+    @Synchronized fun matchesCurrentState(projectId: String, backupId: String): Boolean {
+        require(backupId.matches(Regex("[A-Za-z0-9-]{1,64}"))) { "Некорректный ID резервной копии" }
+        val file = File(File(root, projectId), "$backupId.json")
+        if (!file.isFile) return false
+        return runCatching {
+            val json = JSONObject(file.readText())
+            if (json.getString("projectId") != projectId) return@runCatching false
+            val entries = json.getJSONArray("entries")
+            if (entries.length() !in 1..12) return@runCatching false
+            (0 until entries.length()).all { index ->
+                val entry = entries.getJSONObject(index)
+                val path = entry.getString("path")
+                val existedBefore = entry.getBoolean("existed")
+                val existsNow = workspace.exists(projectId, path)
+                existsNow == existedBefore && (!existsNow || workspace.read(projectId, path) == entry.getString("content"))
+            }
+        }.getOrDefault(false)
+    }
+
     @Synchronized fun restore(projectId: String, backupId: String): String {
         require(backupId.matches(Regex("[A-Za-z0-9-]{1,64}"))) { "Некорректный ID резервной копии" }
         val file = File(File(root, projectId), "$backupId.json")
