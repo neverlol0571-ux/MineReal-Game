@@ -89,8 +89,11 @@ private fun MineRealApp() {
     val models = remember(revision) { modelCatalog.models() }
     val decision = remember(snapshot) { AdaptiveResourceGovernor.decide(snapshot, appInForeground = true) }
     val tasks = remember(revision, selectedProjectId) { orchestrator.tasks(selectedProjectId) }
-    val sessions = remember(revision) { chats.sessions().filterNot { it.title.startsWith("Внутреннее: UI evolution") } }
-    val messages = remember(revision, selectedChatId) { chats.messages(selectedChatId) }
+    val sessionsResult = remember(revision) { runCatching { chats.sessions().filterNot { it.title.startsWith("Внутреннее: UI evolution") } } }
+    val sessions = sessionsResult.getOrDefault(emptyList())
+    val messagesResult = remember(revision, selectedChatId) { runCatching { chats.messages(selectedChatId) } }
+    val messages = messagesResult.getOrDefault(emptyList())
+    val chatStorageError = sessionsResult.exceptionOrNull()?.message ?: messagesResult.exceptionOrNull()?.message
     val visibleMemories = remember(revision, selectedProjectId, memoryForProject) {
         if (memoryForProject && selectedProjectId.isNotBlank()) memoryStore.list(MemoryScope.PROJECT, selectedProjectId)
         else if (!memoryForProject) memoryStore.list(MemoryScope.GLOBAL) else emptyList()
@@ -378,9 +381,10 @@ private fun MineRealApp() {
                 if (selectedTab == "chat") {
                 item {
                     SectionTitle("ЛОКАЛЬНЫЕ ЧАТЫ")
+                    chatStorageError?.let { InfoCard("Проблема с историей чатов", "$it. Повреждённые файлы не перезаписывались; проверь хранилище перед дальнейшими изменениями.") }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { val chat = chats.createSession(); selectedChatId = chat.id; revision++ }, modifier = Modifier.weight(1f)) { Text("Новый чат") }
-                        OutlinedButton(onClick = { if (selectedChatId.isNotBlank()) { chats.append(selectedChatId, "system", "Чат сохранён локально."); revision++ } }, enabled = selectedChatId.isNotBlank(), modifier = Modifier.weight(1f)) { Text("Сохранить отметку") }
+                        Button(onClick = { runCatching { chats.createSession() }.onSuccess { selectedChatId = it.id; revision++ }.onFailure { notice = it.message ?: "Не удалось создать чат" } }, modifier = Modifier.weight(1f)) { Text("Новый чат") }
+                        OutlinedButton(onClick = { if (selectedChatId.isNotBlank()) runCatching { chats.append(selectedChatId, "system", "Чат сохранён локально.") }.onSuccess { revision++ }.onFailure { notice = it.message ?: "Не удалось сохранить отметку" } }, enabled = selectedChatId.isNotBlank(), modifier = Modifier.weight(1f)) { Text("Сохранить отметку") }
                     }
                     sessions.forEach { session ->
                         TextButton(onClick = { selectedChatId = session.id; revision++ }) { Text((if (session.id == selectedChatId) "● " else "○ ") + session.title, color = Color.White) }
