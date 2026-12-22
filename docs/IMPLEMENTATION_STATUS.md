@@ -1,6 +1,9 @@
 # Implementation status
 
 ## Implemented
+- Explicit local memory store with isolated global and per-project namespaces, bounded entries, safe project identifiers and user-controlled deletion.
+- Global notes are included in ordinary local assistant prompts; global and selected-project notes are included in agent task prompts with explicit context labels.
+- Settings UI supports creating, viewing and deleting global or selected-project memory notes. Memory is never silently extracted from conversations.
 - Native Android app shell with Jetpack Compose and read-only RAM snapshot.
 - App-private workspace, local project creation and persistent task queue.
 - Persistent local chat sessions and message history.
@@ -19,6 +22,7 @@
 - Android CI configured with the required NDK and CMake versions.
 
 ## Not yet verified or not implemented
+- The local memory store and UI integration are committed on the active development branch; CI validation is pending.
 - The native ARM64 integration is still awaiting a successful CI build. The latest inspected CI run failed earlier at Kotlin compilation in MainActivity due to literal escaped newlines; those syntax errors have now been corrected and a new build is queued.
 - Runtime inference speed, peak memory, model compatibility, thermal behavior and stop responsiveness have not yet been measured on the target phone.
 - GPU/Vulkan/Adreno acceleration is not enabled; current integration targets the ARM64 CPU backend.
