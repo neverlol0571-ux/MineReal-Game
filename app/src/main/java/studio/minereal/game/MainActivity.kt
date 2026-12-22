@@ -47,11 +47,12 @@ private fun MineRealApp() {
     val buildReadinessAnalyzer = remember { BuildReadinessAnalyzer(workspaceTools) }
     val orchestrator = remember { StudioTaskOrchestrator(context) }
     val chats = remember { ConversationStore(context) }
+    val memoryStore = remember { ProjectMemoryStore(context) }
     val config = remember { RuntimeConfig(context) }
     val modelCatalog = remember { ModelCatalog(context) }
     val modelRuntime = remember { LlamaCppModelRuntime(context) }
     val generationCoordinator = remember { GenerationCoordinator(modelCatalog, chats, modelRuntime) }
-    val taskExecution = remember { LocalTaskExecutionService(orchestrator, chats, generationCoordinator, workspaceTools, backupStore) }
+    val taskExecution = remember { LocalTaskExecutionService(orchestrator, chats, generationCoordinator, workspaceTools, backupStore, memoryStore) }
     var selectedTab by remember { mutableStateOf("chat") }
     var generationBusy by remember { mutableStateOf(false) }
     var generatedDraft by remember { mutableStateOf("") }
@@ -70,6 +71,9 @@ private fun MineRealApp() {
     var chatInput by remember { mutableStateOf("") }
     var selectedProjectId by remember { mutableStateOf("") }
     var selectedChatId by remember { mutableStateOf("") }
+    var memoryForProject by remember { mutableStateOf(false) }
+    var memoryTitle by remember { mutableStateOf("") }
+    var memoryContent by remember { mutableStateOf("") }
     var memoryBudget by remember { mutableIntStateOf(config.memoryBudgetGb) }
     var targetFps by remember { mutableIntStateOf(config.performanceTargetFps) }
     var networkEnabled by remember { mutableStateOf(config.allowNetworkTools) }
@@ -80,6 +84,10 @@ private fun MineRealApp() {
     val tasks = remember(revision, selectedProjectId) { orchestrator.tasks(selectedProjectId) }
     val sessions = remember(revision) { chats.sessions() }
     val messages = remember(revision, selectedChatId) { chats.messages(selectedChatId) }
+    val visibleMemories = remember(revision, selectedProjectId, memoryForProject) {
+        if (memoryForProject && selectedProjectId.isNotBlank()) memoryStore.list(MemoryScope.PROJECT, selectedProjectId)
+        else if (!memoryForProject) memoryStore.list(MemoryScope.GLOBAL) else emptyList()
+    }
     val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) scope.launch {
             notice = withContext(Dispatchers.IO) { modelCatalog.importModel(uri) }
@@ -450,6 +458,49 @@ private fun MineRealApp() {
                     InfoCard("Два временных слота", "Роли могут назначаться планировщиком после подключения настоящего оркестратора.")
                     InfoCard("Приватная песочница", workspace.workspacePath())
                     InfoCard("Безопасность", "Проекты находятся в приватной папке приложения. Недоверенный код не запускается; root-доступ и доступ ко всем файлам телефона не запрашиваются.")
+                    SectionTitle("ДОЛГОВРЕМЕННАЯ ПАМЯТЬ")
+                    Text("Глобальные заметки доступны обычному помощнику во всех чатах. Память проекта передаётся только агентам выбранного проекта.", color = Color(0xFFBDB4CA), fontSize = 11.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = !memoryForProject, onClick = { memoryForProject = false }, label = { Text("Глобальная") })
+                        FilterChip(selected = memoryForProject, onClick = { memoryForProject = true }, enabled = selectedProjectId.isNotBlank(), label = { Text("Проект") })
+                    }
+                    OutlinedTextField(memoryTitle, { memoryTitle = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Название заметки") })
+                    OutlinedTextField(memoryContent, { memoryContent = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("Что ИИ должен помнить") })
+                    Button(onClick = {
+                        runCatching {
+                            memoryStore.save(
+                                if (memoryForProject) MemoryScope.PROJECT else MemoryScope.GLOBAL,
+                                memoryTitle, memoryContent,
+                                if (memoryForProject) selectedProjectId else null
+                            )
+                        }.onSuccess {
+                            memoryTitle = ""
+                            memoryContent = ""
+                            notice = "Заметка сохранена локально"
+                            revision++
+                        }.onFailure { notice = it.message ?: "Не удалось сохранить заметку" }
+                    }, enabled = memoryTitle.isNotBlank() && memoryContent.isNotBlank() &&
+                        (!memoryForProject || selectedProjectId.isNotBlank()), modifier = Modifier.fillMaxWidth()) {
+                        Text("Сохранить заметку")
+                    }
+                    if (visibleMemories.isEmpty()) {
+                        InfoCard("Память пока пуста", if (memoryForProject) "Выбери проект и добавь заметку, относящуюся только к нему." else "Добавь глобальные сведения, которые должны учитываться в разных чатах.")
+                    }
+                    visibleMemories.forEach { entry ->
+                        Surface(color = Color(0xFF171522), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(12.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(entry.title, color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                    TextButton(onClick = {
+                                        memoryStore.delete(entry.scope, entry.id, entry.projectId)
+                                        revision++
+                                        notice = "Заметка удалена"
+                                    }) { Text("Удалить") }
+                                }
+                                Text(entry.content, color = Color.LightGray, fontSize = 12.sp)
+                            }
+                        }
+                    }
                     InfoCard("Состояние", notice)
                     Text("Версия 0.4.0 · Локальные агенты, проекты, редактор файлов и модели", color = Color.Gray, fontSize = 11.sp, modifier = Modifier.padding(vertical = 12.dp))
                 }
