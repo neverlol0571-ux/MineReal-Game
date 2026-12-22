@@ -35,3 +35,9 @@
 - Project archives are imported only into app-private storage. Archive path traversal is rejected and extraction is capped at 512 MiB.
 - No root access or broad personal-file permission is requested.
 - The native dependency is pinned to an exact upstream revision and its MIT license notice is retained in the repository.
+
+
+## Project inspection
+- Added a bounded, read-only workspace inspector that walks at most 300 files and 64 pending directories, checks common Gradle/Android project markers and reports likely missing build prerequisites.
+- The inspection is static only: it does not execute project code, invoke Gradle or claim that a build succeeded.
+- The main workspace screen exposes the inspection report and performs the scan off the UI thread.
