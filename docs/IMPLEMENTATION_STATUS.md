@@ -24,7 +24,6 @@
 - GPU/Vulkan/Adreno acceleration is not enabled; current integration targets the ARM64 CPU backend.
 - Independent simultaneous LLM agents, agent-to-agent negotiation and autonomous task decomposition. Role profiles currently run sequentially through one model context.
 - Model-driven multi-round tool calling, robust patch/diff application, project-wide semantic indexing and autonomous repair loops. Current file generation uses a strict marked-block response format and applies at most six text files per task.\n- Generated-code sandbox execution, Gradle builds, APK compilation or game testing from inside the app.
-- Generated-code sandbox execution, Gradle builds, APK compilation or game testing from inside the app.
 - Full Android virtual machine, companion pairing, encrypted remote-control protocol or emulator loops.
 - Inference-aware thermal scheduling; current governor only computes conservative workload hints.
 
@@ -43,3 +42,7 @@
 - The main workspace screen exposes the inspection report and performs the scan off the UI thread.
 - Added a second static build-readiness preflight for Android debug APK projects. It checks Gradle settings/build files, wrapper, Android plugin, compileSdk, manifest, source files and test folders without executing project scripts. The result is displayed in the project UI; it is not a build and does not claim an APK was produced.
 - Extracted the build-readiness rules into a deterministic pure evaluator and added JVM unit tests for valid Android prerequisites, missing build files and truncated scans. These tests are part of the Android Gradle test source set.
+
+## Task recovery
+- Durable tasks left in `RUNNING` after Android reclaims the process are recovered to `QUEUED` at the next batch start.
+- Recovery preserves the attempt counter, records an event and avoids permanently stuck tasks. It does not claim that partially generated output was completed.
