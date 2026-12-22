@@ -31,12 +31,19 @@ class ProjectMemoryStore(private val root: File) {
     fun list(scope: MemoryScope, projectId: String? = null): List<MemoryEntry> {
         val file = fileFor(scope, projectId)
         if (!file.isFile) return emptyList()
-        return runCatching {
-            val array = JSONArray(file.readText())
-            (0 until array.length()).mapNotNull { index ->
-                runCatching { decode(array.getJSONObject(index), scope, projectId) }.getOrNull()
-            }.sortedByDescending { it.updatedAt }
-        }.getOrDefault(emptyList())
+        require(file.length() <= MAX_MEMORY_FILE_BYTES) { "Файл памяти превышает безопасный размер; исходные данные сохранены" }
+        val array = JSONArray(file.readText(Charsets.UTF_8))
+        require(array.length() <= 100) { "Файл памяти содержит больше 100 записей; исходные данные сохранены" }
+        return (0 until array.length()).map { index ->
+            val entry = decode(array.getJSONObject(index), scope, projectId)
+            require(entry.id.isNotBlank() && entry.title.isNotBlank() && entry.content.isNotBlank()) {
+                "Запись памяти #${index + 1} повреждена; исходный файл сохранён"
+            }
+            require(entry.title.length <= 100 && entry.content.length <= 6000) {
+                "Запись памяти #${index + 1} превышает допустимый размер"
+            }
+            entry
+        }.sortedByDescending { it.updatedAt }
     }
 
     @Synchronized
