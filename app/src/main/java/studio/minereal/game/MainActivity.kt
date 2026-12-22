@@ -432,3 +432,36 @@ private fun MineRealApp() {
                     Text("Версия 0.4.0 · Локальные агенты, проекты, редактор файлов и модели", color = Color.Gray, fontSize = 11.sp, modifier = Modifier.padding(vertical = 12.dp))
                 }
                 }
+
+            }
+        }
+    }
+}
+
+private fun thermalLabel(status: Int): String = when (status) {
+    0 -> "Норма"
+    1 -> "Незначительный"
+    2 -> "Умеренный"
+    3 -> "Сильный"
+    4 -> "Критический"
+    5 -> "Аварийный"
+    6 -> "Выключение"
+    else -> "Нет данных"
+}
+
+@Composable private fun SectionTitle(text: String) {
+    Text(text, color = Color(0xFFB69CFF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+}
+@Composable private fun MetricCard(title: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier.background(Color(0xFF171522), RoundedCornerShape(16.dp)).padding(14.dp)) {
+        Text(title, color = Color.Gray, fontSize = 11.sp)
+        Spacer(Modifier.height(5.dp))
+        Text(value, color = Color.White, fontWeight = FontWeight.SemiBold)
+    }
+}
+@Composable private fun InfoCard(title: String, description: String) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(Color(0xFF171522), RoundedCornerShape(14.dp)).padding(14.dp)) {
+        Text(title, color = Color.White, fontWeight = FontWeight.SemiBold)
+        Text(description, color = Color.LightGray, fontSize = 12.sp)
+    }
+}
