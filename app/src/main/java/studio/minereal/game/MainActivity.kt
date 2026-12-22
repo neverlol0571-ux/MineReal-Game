@@ -303,6 +303,7 @@ private fun MineRealApp() {
                 item {
                     SectionTitle("ЗАДАЧИ И АГЕНТЫ ПРОЕКТА")
                     taskLedgerError?.let { InfoCard("Очередь задач недоступна", "$it. Исходный файл не перезаписывался; сначала восстанови данные очереди.") }
+                    orchestrator.eventLogWarning?.let { InfoCard("Журнал событий недоступен", "Сами задачи сохранены. Диагностический журнал: $it") }
                     OutlinedTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), minLines = 3, label = { Text("Задача для ИИ-разработчика") }, placeholder = { Text("Опиши приложение, игру или бота...") })
                     Button(onClick = {
                         runCatching {
