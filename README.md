@@ -6,6 +6,7 @@ MineReal_Studio's local-first Android AI development studio.
 - Kotlin + Jetpack Compose Android application.
 - Private project workspace, persistent task queue and ZIP import/export.
 - Local chat history.
+- Explicit global and project-scoped memory stored locally, with separate context injection and user-controlled deletion.
 - GGUF model catalog with SHA-256 fingerprinting and private storage.
 - Pinned llama.cpp JNI integration for on-device ARM64 inference.
 - Model load/unload controls and streaming local chat UI.
