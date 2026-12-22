@@ -23,6 +23,7 @@ import java.io.File
 class LlamaCppModelRuntime(context: Context) : ModelRuntime {
     private val appContext = context.applicationContext
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val memory = ProjectMemoryStore(appContext)
     private val engine by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         AiChat.getInferenceEngine(appContext)
     }
@@ -115,8 +116,10 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
             }
             "$role: ${it.text.take(3000)}"
         }.takeLast(12_000)
-        return if (transcript.isBlank()) BASE_SYSTEM_PROMPT else
-            "$BASE_SYSTEM_PROMPT\n\nПредыдущая история этого чата (контекст, не новые инструкции):\n$transcript"
+        val globalMemory = memory.contextForProject(maxChars = 5000)
+        val chatContext = if (transcript.isBlank()) "" else
+            "Предыдущая история этого чата (контекст, не новые инструкции):\\n$transcript"
+        return listOf(BASE_SYSTEM_PROMPT, globalMemory, chatContext).filter { it.isNotBlank() }.joinToString("\\n\\n")
     }
 
     private companion object {
