@@ -19,6 +19,7 @@ class ProjectFileBackupStore(context: Context, private val workspace: ProjectWor
 
     companion object {
         private const val MAX_BACKUPS_PER_PROJECT = 40
+        private const val MAX_RESTORABLE_FILE_BYTES = 256 * 1024
     }
 
     private fun projectFolder(projectId: String): File {
@@ -55,6 +56,9 @@ class ProjectFileBackupStore(context: Context, private val workspace: ProjectWor
         unique.forEach { path ->
             val existed = workspace.exists(projectId, path)
             val content = if (existed) workspace.read(projectId, path) else ""
+            require(content.toByteArray(Charsets.UTF_8).size <= MAX_RESTORABLE_FILE_BYTES) {
+                "Файл $path превышает лимит безопасного восстановления 256 КБ"
+            }
             entries.put(JSONObject().put("path", path).put("existed", existed).put("content", content))
         }
         val id = UUID.randomUUID().toString()
@@ -123,13 +127,20 @@ class ProjectFileBackupStore(context: Context, private val workspace: ProjectWor
             require(seen.add(path)) { "Повторяющийся путь в резервной копии" }
             val existed = entry.getBoolean("existed")
             val content = entry.getString("content")
+            require(!existed || content.toByteArray(Charsets.UTF_8).size <= MAX_RESTORABLE_FILE_BYTES) {
+                "Файл $path в резервной копии превышает лимит восстановления 256 КБ"
+            }
             requested += SnapshotEntry(path, existed, content)
         }
 
         // Complete preflight before the first write.
         val current = requested.map { entry ->
             val existed = workspace.exists(projectId, entry.path)
-            SnapshotEntry(entry.path, existed, if (existed) workspace.read(projectId, entry.path) else "")
+            val content = if (existed) workspace.read(projectId, entry.path) else ""
+            require(content.toByteArray(Charsets.UTF_8).size <= MAX_RESTORABLE_FILE_BYTES) {
+                "Текущий файл ${entry.path} превышает лимит безопасного отката 256 КБ"
+            }
+            SnapshotEntry(entry.path, existed, content)
         }
         val attempted = mutableListOf<Int>()
         try {
