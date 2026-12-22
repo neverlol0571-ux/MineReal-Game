@@ -48,6 +48,7 @@ private fun MineRealApp() {
     val orchestrator = remember { StudioTaskOrchestrator(context) }
     val chats = remember { ConversationStore(context) }
     val memoryStore = remember { ProjectMemoryStore(context) }
+    val uiEvolution = remember { UiEvolutionEngine(context) }
     val config = remember { RuntimeConfig(context) }
     val modelCatalog = remember { ModelCatalog(context) }
     val modelRuntime = remember { LlamaCppModelRuntime(context) }
@@ -71,6 +72,8 @@ private fun MineRealApp() {
     var chatInput by remember { mutableStateOf("") }
     var selectedProjectId by remember { mutableStateOf("") }
     var selectedChatId by remember { mutableStateOf("") }
+    var uiTheme by remember { mutableStateOf(uiEvolution.current()) }
+    var automaticUiEvolution by remember { mutableStateOf(uiEvolution.isAutomaticEnabled()) }
     var memoryForProject by remember { mutableStateOf(false) }
     var memoryTitle by remember { mutableStateOf("") }
     var memoryContent by remember { mutableStateOf("") }
@@ -119,11 +122,11 @@ private fun MineRealApp() {
         if (selectedChatId.isBlank() && sessions.isNotEmpty()) selectedChatId = sessions.first().id
     }
 
-    MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFFB69CFF), secondary = Color(0xFFFF9A55), background = Color(0xFF090811), surface = Color(0xFF171522))) {
-        Surface(Modifier.fillMaxSize(), color = Color(0xFF090811)) {
+    MaterialTheme(colorScheme = darkColorScheme(primary = themeColor(uiTheme.primary), secondary = themeColor(uiTheme.accent), background = themeColor(uiTheme.background), surface = themeColor(uiTheme.surface))) {
+        Surface(Modifier.fillMaxSize(), color = themeColor(uiTheme.background)) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 item {
-                    Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF342052), Color(0xFF171522))), RoundedCornerShape(24.dp)).padding(20.dp)) {
+                    Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(themeColor(uiTheme.gradientStart), themeColor(uiTheme.gradientEnd))), RoundedCornerShape(24.dp)).padding(20.dp)) {
                         Text("MineReal-Game", fontSize = 27.sp, fontWeight = FontWeight.Bold, color = Color.White)
                         Text("MineReal_Studio · Local AI Development Studio", color = Color(0xFFD4C8EB), fontSize = 12.sp)
                         Spacer(Modifier.height(14.dp))
@@ -134,7 +137,7 @@ private fun MineRealApp() {
                 item {
                     NavigationBar(
                         modifier = Modifier.fillMaxWidth(),
-                        containerColor = Color(0xFF171522),
+                        containerColor = themeColor(uiTheme.surface),
                         tonalElevation = 0.dp
                     ) {
                         listOf(
@@ -151,9 +154,9 @@ private fun MineRealApp() {
                                 label = { Text(label, fontSize = 10.sp) },
                                 alwaysShowLabel = true,
                                 colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = Color(0xFFFFA45C),
-                                    selectedTextColor = Color(0xFFFFA45C),
-                                    indicatorColor = Color(0xFF342052),
+                                    selectedIconColor = themeColor(uiTheme.accent),
+                                    selectedTextColor = themeColor(uiTheme.accent),
+                                    indicatorColor = themeColor(uiTheme.gradientStart),
                                     unselectedIconColor = Color(0xFFBDB4CA),
                                     unselectedTextColor = Color(0xFFBDB4CA)
                                 )
@@ -374,7 +377,7 @@ private fun MineRealApp() {
                         Button(onClick = { val chat = chats.createSession(); selectedChatId = chat.id; revision++ }, modifier = Modifier.weight(1f)) { Text("Новый чат") }
                         OutlinedButton(onClick = { if (selectedChatId.isNotBlank()) { chats.append(selectedChatId, "system", "Чат сохранён локально."); revision++ } }, enabled = selectedChatId.isNotBlank(), modifier = Modifier.weight(1f)) { Text("Сохранить отметку") }
                     }
-                    sessions.forEach { session ->
+                    sessions.filterNot { it.title.startsWith("Внутреннее: UI evolution") }.forEach { session ->
                         TextButton(onClick = { selectedChatId = session.id; revision++ }) { Text((if (session.id == selectedChatId) "● " else "○ ") + session.title, color = Color.White) }
                     }
                     messages.takeLast(30).forEach { message -> InfoCard(message.role, message.text) }
@@ -397,6 +400,16 @@ private fun MineRealApp() {
                                     generatedDraft += piece
                                 }
                                 notice = "Ответ локальной модели сохранён"
+                                if (uiEvolution.shouldRunAutomatic()) {
+                                    uiEvolution.markAutomaticAttempt()
+                                    runCatching {
+                                        val internalChat = chats.createSession("Внутреннее: UI evolution")
+                                        val proposal = StringBuilder()
+                                        generationCoordinator.stream(internalChat.id, uiEvolution.modelPrompt(), 420).collect { proposal.append(it) }
+                                        uiTheme = uiEvolution.applyModelProposal(proposal.toString())
+                                        notice = "ИИ самостоятельно обновил дизайн: ${uiTheme.name}"
+                                    }
+                                }
                                 revision++
                             } catch (error: Throwable) {
                                 notice = error.message ?: "Ошибка локальной генерации"
@@ -450,6 +463,29 @@ private fun MineRealApp() {
                     }, enabled = config.selectedModelIsValid(modelCatalog) && !generationBusy, modifier = Modifier.fillMaxWidth()) { Text("Загрузить модель в память") }
                     OutlinedButton(onClick = { scope.launch { generationCoordinator.unload(); notice = "Модель выгружена" } }, enabled = modelRuntime.isLoaded && !generationBusy, modifier = Modifier.fillMaxWidth()) { Text("Выгрузить модель") }
                     Text(if (modelRuntime.isLoaded) "Состояние: модель загружена в память" else "Состояние: модель не загружена", color = Color(0xFFBDB4CA), fontSize = 11.sp)
+                }
+                }
+                if (selectedTab == "settings") {
+                item {
+                    SectionTitle("САМООБНОВЛЯЮЩИЙСЯ ДИЗАЙН")
+                    InfoCard("Текущая тема: ${uiTheme.name}", "Локальная модель может самостоятельно предлагать новые цветовые системы и градиенты. Изменения применяются только после проверки контраста.")
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Автоматически улучшать интерфейс", color = Color.White)
+                            Text("Не чаще одного раза в 12 часов после обычного ответа ИИ", color = Color.Gray, fontSize = 11.sp)
+                        }
+                        Switch(checked = automaticUiEvolution, onCheckedChange = {
+                            automaticUiEvolution = it
+                            uiEvolution.setAutomaticEnabled(it)
+                        })
+                    }
+                    OutlinedButton(onClick = {
+                        uiTheme = uiEvolution.restorePrevious() ?: uiTheme
+                        notice = "Предыдущая тема восстановлена"
+                    }, enabled = uiEvolution.history().isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+                        Text("Вернуть предыдущий дизайн")
+                    }
+                    Text("ИИ меняет только безопасные параметры темы. Он не переписывает сам себя, не меняет логику экранов и не запускает сгенерированный код.", color = Color(0xFFFFC58A), fontSize = 11.sp)
                 }
                 }
                 if (selectedTab == "settings") {
@@ -544,8 +580,10 @@ private fun thermalLabel(status: Int): String = when (status) {
     else -> "Нет данных"
 }
 
+private fun themeColor(hex: String): Color = Color(android.graphics.Color.parseColor(hex))
+
 @Composable private fun SectionTitle(text: String) {
-    Text(text, color = Color(0xFFB69CFF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+    Text(text, color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
 }
 @Composable private fun MetricCard(title: String, value: String, modifier: Modifier = Modifier) {
     Column(modifier.background(Color(0xFF171522), RoundedCornerShape(16.dp)).padding(14.dp)) {
@@ -555,8 +593,8 @@ private fun thermalLabel(status: Int): String = when (status) {
     }
 }
 @Composable private fun InfoCard(title: String, description: String) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(Color(0xFF171522), RoundedCornerShape(14.dp)).padding(14.dp)) {
-        Text(title, color = Color.White, fontWeight = FontWeight.SemiBold)
-        Text(description, color = Color.LightGray, fontSize = 12.sp)
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp)).padding(14.dp)) {
+        Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+        Text(description, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f), fontSize = 12.sp)
     }
 }
