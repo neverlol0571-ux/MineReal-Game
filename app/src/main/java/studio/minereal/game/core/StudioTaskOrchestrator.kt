@@ -155,13 +155,15 @@ class StudioTaskOrchestrator(context: Context) {
     }
 
     @Synchronized
-    fun fail(taskId: String, reason: String, retry: Boolean = true): StudioTask {
+    fun fail(taskId: String, reason: String, retry: Boolean = true, retryRoleId: String = "engineer"): StudioTask {
+        require(residentAgents.any { it.roleId == retryRoleId }) { "Неизвестная роль для повторной попытки" }
         val task = tasks().firstOrNull { it.id == taskId } ?: error("Задача не найдена")
         require(task.state == StudioTaskState.RUNNING) { "Задача не выполняется" }
         val canRetry = retry && task.attempts + 1 < maxAttempts
         val next = transition(taskId, setOf(StudioTaskState.RUNNING),
             if (canRetry) StudioTaskState.QUEUED else StudioTaskState.FAILED,
-            errorMessage = reason.take(4000), incrementAttempts = true)
+            errorMessage = reason.take(4000), incrementAttempts = true,
+            roleId = if (canRetry) retryRoleId else task.roleId)
         return next
     }
 
@@ -177,7 +179,8 @@ class StudioTaskOrchestrator(context: Context) {
         target: StudioTaskState,
         result: String? = null,
         errorMessage: String? = null,
-        incrementAttempts: Boolean = false
+        incrementAttempts: Boolean = false,
+        roleId: String? = null
     ): StudioTask {
         val array = read()
         val index = (0 until array.length()).firstOrNull { array.optJSONObject(it)?.optString("id") == taskId }
@@ -185,7 +188,8 @@ class StudioTaskOrchestrator(context: Context) {
         val old = decode(array.getJSONObject(index))
         require(old.state in allowed) { "Недопустимый переход: ${old.state} → $target" }
         val now = System.currentTimeMillis()
-        val updated = old.copy(state = target, result = result ?: old.result, error = errorMessage,
+        val updated = old.copy(state = target, roleId = roleId ?: old.roleId,
+            result = result ?: old.result, error = errorMessage,
             attempts = old.attempts + if (incrementAttempts) 1 else 0, updatedAt = now)
         array.put(index, encode(updated))
         write(array)
