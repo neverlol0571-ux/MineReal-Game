@@ -105,7 +105,7 @@ class LocalTaskExecutionService(
 
                     $fileContext
 
-                    ${if (!task.error.isNullOrBlank()) "ПРЕДЫДУЩАЯ ОШИБКА (обязательно исправь её, не повторяй прежнее решение):\n${task.error}\n" else ""}
+                    ${if (!task.error.isNullOrBlank()) "ПРЕДЫДУЩАЯ ОШИБКА И ПЛАН ВОССТАНОВЛЕНИЯ (обязательно учти):\n${task.error}\n" else ""}
 
                     ЗАДАЧА:
                     ${task.prompt}
@@ -122,7 +122,7 @@ class LocalTaskExecutionService(
                     throw error
                 }
                 val diagnostic = TaskFailureClassifier.classify(error)
-                val failureText = "[${diagnostic.kind.title}] ${diagnostic.message}"
+                val failureText = diagnostic.recoveryPrompt()
                 runCatching {
                     orchestrator.fail(
                         task.id,
