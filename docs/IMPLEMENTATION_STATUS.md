@@ -46,3 +46,10 @@
 ## Task recovery
 - Durable tasks left in `RUNNING` after Android reclaims the process are recovered to `QUEUED` at the next batch start.
 - Recovery preserves the attempt counter, records an event and avoids permanently stuck tasks. It does not claim that partially generated output was completed.
+
+## Task failure feedback loop
+- Local task failures are classified into model/runtime, memory/thermal, workspace I/O, output-protocol and unknown categories.
+- Retry prompts include the previous failure text so the next generation can correct its prior attempt rather than blindly repeating it.
+- Retryable failures are routed to the engineer role and capped at three total attempts. The task ledger preserves the latest error for UI diagnosis.
+- Added JVM tests for classification categories and diagnostic message bounds.
+- This is a prompt-level repair loop only: it does not execute generated code or claim that a project test/build passed.
