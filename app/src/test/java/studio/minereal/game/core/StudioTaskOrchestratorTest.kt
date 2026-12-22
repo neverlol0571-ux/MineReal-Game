@@ -136,4 +136,26 @@ class StudioTaskOrchestratorTest {
         assertEquals(StudioTaskState.FAILED, store.tasks("project_a").first { it.id == plan[1].id }.state)
     }
 
+    @Test fun startupRecoveryReconcilesDependentsAfterInterruptedCommit() {
+        val root = root()
+        val ledger = File(root, "tasks.json")
+        val damagedState = """[{"id":"base","projectId":"p","prompt":"Base","roleId":"lead","state":"COMPLETED","dependencies":[],"attempts":0,"createdAt":1,"updatedAt":2,"result":"ok","error":""},{"id":"followup","projectId":"p","prompt":"Follow up","roleId":"qa","state":"BLOCKED","dependencies":["base"],"attempts":0,"createdAt":2,"updatedAt":2,"result":"","error":""}]"""
+        ledger.writeText(damagedState)
+        val store = StudioTaskOrchestrator(root)
+
+        assertEquals(0, store.recoverInterruptedTasks("p"))
+        assertEquals(StudioTaskState.QUEUED, store.tasks("p").first { it.id == "followup" }.state)
+    }
+
+    @Test fun eventLogFailureDoesNotMisreportDurableTaskCreation() {
+        val root = root()
+        File(root, "events.jsonl").mkdir()
+        val store = StudioTaskOrchestrator(root)
+
+        val task = store.enqueue("project_a", "Проверить сохранение")
+
+        assertEquals(task.id, store.tasks().single().id)
+        assertNotNull(store.eventLogWarning)
+    }
+
 }
