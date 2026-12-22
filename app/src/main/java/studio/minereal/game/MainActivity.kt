@@ -468,7 +468,7 @@ private fun MineRealApp() {
                 if (selectedTab == "settings") {
                 item {
                     SectionTitle("ЛОКАЛЬНАЯ МОДЕЛЬ")
-                    InfoCard("Импорт GGUF", "Файл копируется в приватное хранилище приложения, вычисляется SHA-256. Импорт не означает, что модель уже может запускаться.")
+                    InfoCard("Импорт GGUF", "Файл копируется в приватное хранилище приложения и проверяется по заголовку с вычислением SHA-256. В списке моделей повторно читается только заголовок, чтобы не сканировать многогигабайтные файлы.")
                     Button(onClick = { modelPicker.launch(arrayOf("application/octet-stream", "*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("Импортировать файл модели") }
                     if (models.isEmpty()) InfoCard("Каталог пуст", "Импортируй GGUF-файл, чтобы добавить модель в локальный каталог.")
                     models.forEach { model ->
@@ -476,7 +476,7 @@ private fun MineRealApp() {
                         Surface(color = if (selected) Color(0xFF302448) else Color(0xFF171522), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(12.dp)) {
                                 Text(model.name, color = Color.White, fontWeight = FontWeight.SemiBold)
-                                Text("${model.sizeBytes / (1024 * 1024)} МБ · ${if (model.validation.valid) "SHA-256 ${model.sha256.take(16)}…" else "проверка не пройдена"}", color = Color.LightGray, fontSize = 11.sp)
+                                Text("${model.sizeBytes / (1024 * 1024)} МБ · ${if (model.validation.valid) "заголовок GGUF проверен · SHA-256 рассчитан при импорте" else "проверка не пройдена"}", color = Color.LightGray, fontSize = 11.sp)
                                 if (!model.validation.valid) Text(model.validation.reason, color = Color(0xFFFFA0A0), fontSize = 11.sp)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(onClick = { config.selectedModelPath = model.path; revision++ }, enabled = model.validation.valid, modifier = Modifier.weight(1f)) { Text(if (selected) "Выбрана" else "Выбрать") }

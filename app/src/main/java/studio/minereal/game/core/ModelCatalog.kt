@@ -13,6 +13,7 @@ data class LocalModelFile(
     val name: String,
     val path: String,
     val sizeBytes: Long,
+    /** Empty in the listing: full-file hashes are computed during import, not on every refresh. */
     val sha256: String,
     val validation: GgufInspection
 )
@@ -21,17 +22,19 @@ data class LocalModelFile(
 class ModelCatalog(private val context: Context) {
     private val dir = File(context.filesDir, "minereal_workspace/models").apply { mkdirs() }
 
+    /** Lists models using a fixed-size header read; never hashes large model payloads here. */
     @Synchronized fun models(): List<LocalModelFile> = dir.listFiles()
         ?.filter { it.isFile && it.extension.equals("gguf", true) }
         ?.map { file ->
-            val validation = GgufModelInspector.inspect(file)
-            LocalModelFile(file.name, file.absolutePath, file.length(), validation.sha256, validation)
+            val validation = GgufModelInspector.inspectHeader(file)
+            LocalModelFile(file.name, file.absolutePath, file.length(), "", validation)
         }?.sortedBy { it.name } ?: emptyList()
 
+    /** Fast structural check only. Full SHA-256 is calculated once while importing the file. */
     @Synchronized fun contains(path: String): Boolean {
         val file = File(path)
         return runCatching {
-            isCatalogFile(file) && GgufModelInspector.inspect(file).valid
+            isCatalogFile(file) && GgufModelInspector.inspectHeader(file).valid
         }.getOrDefault(false)
     }
 
@@ -57,6 +60,7 @@ class ModelCatalog(private val context: Context) {
                 }
             } ?: error("Не удалось прочитать файл")
 
+            // Import is the one automatic point where we scan the complete file and calculate its digest.
             val inspection = GgufModelInspector.inspect(staging)
             require(inspection.valid) { inspection.reason }
             try {

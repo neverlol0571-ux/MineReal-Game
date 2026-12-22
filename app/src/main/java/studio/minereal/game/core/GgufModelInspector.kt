@@ -17,7 +17,11 @@ object GgufModelInspector {
     private const val MIN_HEADER_BYTES = 24L
     private val MAGIC = byteArrayOf('G'.code.toByte(), 'G'.code.toByte(), 'U'.code.toByte(), 'F'.code.toByte())
 
-    fun inspect(file: File): GgufInspection {
+    /**
+     * Checks only the fixed-size header. Safe for catalog rendering and model selection:
+     * it never scans the multi-gigabyte tensor payload or computes a file digest.
+     */
+    fun inspectHeader(file: File): GgufInspection {
         if (!file.isFile || !file.canRead()) return invalid("Файл отсутствует или недоступен для чтения", file.length())
         val size = file.length()
         if (size < MIN_HEADER_BYTES) return invalid("Файл слишком короткий для заголовка GGUF", size)
@@ -43,10 +47,22 @@ object GgufModelInspector {
         val metadataCount = buffer.long
         if (tensorCount <= 0L) return invalid("В заголовке GGUF не объявлены тензоры", size)
         if (metadataCount <= 0L) return invalid("В заголовке GGUF отсутствуют метаданные", size)
+        return GgufInspection(
+            true,
+            "Заголовок GGUF v$version распознан · тензоров: $tensorCount · метаданных: $metadataCount",
+            size,
+            ""
+        )
+    }
+
+    /** Performs header screening and a complete streaming SHA-256 pass. Use for import/explicit verification. */
+    fun inspect(file: File): GgufInspection {
+        val header = inspectHeader(file)
+        if (!header.valid) return header
         return try {
-            GgufInspection(true, "Заголовок GGUF v$version распознан · тензоров: $tensorCount · метаданных: $metadataCount", size, sha256(file))
+            header.copy(sha256 = sha256(file))
         } catch (error: Exception) {
-            invalid("Не удалось вычислить SHA-256: ${error.message ?: "ошибка"}", size)
+            invalid("Не удалось вычислить SHA-256: ${error.message ?: "ошибка"}", header.sizeBytes)
         }
     }
 
