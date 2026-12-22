@@ -87,3 +87,12 @@
 - If the model emits any malformed, unsafe, duplicate or over-limit file block, the workspace executor rejects the complete batch before writing any file.
 - The task runner records rejected file output as a retryable output-protocol failure instead of marking the task completed with unapplied changes.
 - This avoids silently accepting a partial subset of a mixed valid/invalid model response.
+
+
+## Саморазвивающийся интерфейс
+- Добавлен локальный движок UI Evolution: модель предлагает только декларативные цветовые токены и градиенты в строгом JSON-формате.
+- Предложения проверяются по allowlist полей, формату цветов и минимальному контрасту текста; произвольный Kotlin/XML/скрипты не исполняются.
+- При включённой настройке приложение после обычного ответа локальной модели может автоматически создать новый вариант дизайна, не чаще одного раза за 12 часов.
+- Тема применяется сразу к базовой палитре Compose, верхней панели, навигации и карточкам; предыдущая тема доступна для отката.
+- История и настройки хранятся локально. Автообновление требует загруженную совместимую локальную модель и не выполняется непрерывно в фоне.
+- Добавлены JVM-тесты проверки JSON, цветов, контраста, сохранения, интервала автообновления и отката.
