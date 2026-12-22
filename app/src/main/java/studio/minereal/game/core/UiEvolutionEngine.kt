@@ -45,7 +45,7 @@ class UiEvolutionEngine(private val root: File) {
     @Synchronized fun current(): UiTheme = readTheme(currentFile) ?: UiTheme.DEFAULT
 
     @Synchronized fun isAutomaticEnabled(): Boolean =
-        runCatching { JSONObject(settingsFile.readText()).optBoolean("automatic", true) }.getOrDefault(true)
+        readSettings().optBoolean("automatic", true)
 
     @Synchronized fun setAutomaticEnabled(enabled: Boolean) {
         val settings = readSettings()
@@ -61,7 +61,7 @@ class UiEvolutionEngine(private val root: File) {
     }
 
     @Synchronized fun markAutomaticAttempt(now: Long = System.currentTimeMillis()) {
-        val settings = if (settingsFile.isFile) runCatching { JSONObject(settingsFile.readText()) }.getOrDefault(JSONObject()) else JSONObject()
+        val settings = readSettings()
         settings.put("automatic", settings.optBoolean("automatic", true))
         settings.put("lastAttemptAt", now)
         writeAtomically(settingsFile, settings.toString())
@@ -69,10 +69,13 @@ class UiEvolutionEngine(private val root: File) {
 
     @Synchronized fun history(): List<UiTheme> {
         if (!historyFile.isFile) return emptyList()
-        val array = org.json.JSONArray(historyFile.readText())
-        return (0 until array.length()).map { index ->
-            decode(array.getJSONObject(index))
-        }.sortedByDescending { it.createdAt }
+        return try {
+            val array = org.json.JSONArray(historyFile.readText())
+            (0 until array.length()).map { index -> decode(array.getJSONObject(index)) }
+                .sortedByDescending { it.createdAt }
+        } catch (error: Exception) {
+            throw IOException("История тем повреждена; исходный файл сохранён: ${historyFile.absolutePath}", error)
+        }
     }
 
     fun modelPrompt(): String {
