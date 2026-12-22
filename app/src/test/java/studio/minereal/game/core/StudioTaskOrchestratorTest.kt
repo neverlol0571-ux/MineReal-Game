@@ -147,6 +147,50 @@ class StudioTaskOrchestratorTest {
         assertEquals(StudioTaskState.QUEUED, store.tasks("p").first { it.id == "followup" }.state)
     }
 
+    @Test fun checkpointIsAllowedOnlyForRunningTasksAndSurvivesRecovery() {
+        val root = root()
+        val store = StudioTaskOrchestrator(root)
+        val task = store.enqueue("project_a", "Продолжить генерацию")
+        assertThrows(IllegalArgumentException::class.java) {
+            store.checkpoint(task.id, "частичный ответ")
+        }
+        store.claimNext("project_a", "lead")
+        store.checkpoint(task.id, "частичный ответ")
+        val recovered = StudioTaskOrchestrator(root)
+        assertEquals(1, recovered.recoverInterruptedTasks("project_a"))
+        val resumed = recovered.tasks("project_a").single()
+        assertEquals(StudioTaskState.QUEUED, resumed.state)
+        assertEquals("частичный ответ", resumed.progress)
+        assertFalse(resumed.outputReady)
+    }
+
+    @Test fun completeOutputIsDurableAndMarkedReadyBeforeWorkspaceApplication() {
+        val root = root()
+        val store = StudioTaskOrchestrator(root)
+        val task = store.enqueue("project_a", "Создать файл")
+        store.claimNext("project_a", "lead")
+        val full = "<<<FILE: notes.txt>>>\\nready\\n<<<END_FILE>>>"
+        store.checkpoint(task.id, full, outputReady = true)
+        val recovered = StudioTaskOrchestrator(root)
+        assertEquals(1, recovered.recoverInterruptedTasks("project_a"))
+        val resumed = recovered.tasks("project_a").single()
+        assertEquals(full, resumed.progress)
+        assertTrue(resumed.outputReady)
+        assertEquals(StudioTaskState.QUEUED, resumed.state)
+    }
+
+    @Test fun completedTaskClearsTransientCheckpoint() {
+        val store = StudioTaskOrchestrator(root())
+        val task = store.enqueue("project_a", "Создать файл")
+        store.claimNext("project_a", "lead")
+        store.checkpoint(task.id, "готовый ответ", outputReady = true)
+        store.complete(task.id, "готовый ответ")
+        val done = store.tasks("project_a").single()
+        assertEquals(StudioTaskState.COMPLETED, done.state)
+        assertEquals("", done.progress)
+        assertFalse(done.outputReady)
+    }
+
     @Test fun eventLogFailureDoesNotMisreportDurableTaskCreation() {
         val root = root()
         File(root, "events.jsonl").mkdir()

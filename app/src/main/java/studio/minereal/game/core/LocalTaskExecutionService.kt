@@ -111,8 +111,31 @@ class LocalTaskExecutionService(
                     ЗАДАЧА:
                     ${task.prompt}
                 """.trimIndent()
+                // A fully persisted response is replayed without another model call.
+                // Partial progress is only continuation context; it is never applied as FILE output.
                 val output = StringBuilder()
-                generation.stream(chat.id, "$instruction\n\n$request", 2048).collect { output.append(it) }
+                if (task.outputReady && task.progress.isNotBlank()) {
+                    output.append(task.progress)
+                } else {
+                    if (task.progress.isNotBlank()) output.append(task.progress)
+                    val resumeContext = if (task.progress.isNotBlank()) """
+                        ПРЕДЫДУЩИЙ НЕПОЛНЫЙ ФРАГМЕНТ ОТВЕТА (это НЕ готовый результат и НЕ применяй его отдельно):
+                        ${task.progress}
+                        Продолжи генерацию с места остановки. Не повторяй уже выданный текст. Верни недостающую часть ответа.
+                    """.trimIndent() else ""
+                    val generationRequest = "$instruction\n\n$request\n\n$resumeContext"
+                    var nextCheckpoint = output.length + 2048
+                    generation.stream(chat.id, generationRequest, 2048).collect { chunk ->
+                        output.append(chunk)
+                        if (output.length >= nextCheckpoint) {
+                            orchestrator.checkpoint(task.id, output.toString())
+                            nextCheckpoint = output.length + 2048
+                        }
+                    }
+                    if (output.isBlank()) error("Модель вернула пустой результат")
+                    // Commit the complete response before parsing/applying FILE blocks.
+                    orchestrator.checkpoint(task.id, output.toString(), outputReady = true)
+                }
                 if (output.isBlank()) error("Модель вернула пустой результат")
                 val applied = fileExecutor.apply(projectId, output.toString(), 6)
                 if (applied.rejected.isNotEmpty()) {

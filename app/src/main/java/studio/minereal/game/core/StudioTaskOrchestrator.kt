@@ -21,7 +21,9 @@ data class StudioTask(
     val createdAt: Long,
     val updatedAt: Long,
     val result: String? = null,
-    val error: String? = null
+    val error: String? = null,
+    val progress: String = "",
+    val outputReady: Boolean = false
 )
 
 data class AgentSlot(val roleId: String, val title: String, val temporary: Boolean = false)
@@ -111,7 +113,9 @@ class StudioTaskOrchestrator internal constructor(private val root: File) {
         }
         return StudioTask(id, projectId, prompt, roleId, state, dependencies, attempts,
             createdAt, updatedAt, o.optString("result").takeIf { it.isNotBlank() },
-            o.optString("error").takeIf { it.isNotBlank() })
+            o.optString("error").takeIf { it.isNotBlank() },
+            o.optString("progress"),
+            o.optBoolean("outputReady", false))
     }
 
     private fun encode(t: StudioTask) = JSONObject()
@@ -120,6 +124,7 @@ class StudioTaskOrchestrator internal constructor(private val root: File) {
         .put("dependencies", JSONArray(t.dependencies)).put("attempts", t.attempts)
         .put("createdAt", t.createdAt).put("updatedAt", t.updatedAt)
         .put("result", t.result ?: "").put("error", t.error ?: "")
+        .put("progress", t.progress).put("outputReady", t.outputReady)
 
     @Synchronized
     fun tasks(projectId: String? = null): List<StudioTask> {
@@ -260,10 +265,33 @@ class StudioTaskOrchestrator internal constructor(private val root: File) {
         return transition(candidate.id, setOf(StudioTaskState.QUEUED), StudioTaskState.RUNNING)
     }
 
+    /**
+     * Persist resumable generation state. A ready output is a complete model
+     * response that may be safely re-applied after a process death; partial
+     * progress is context only and must never be treated as a finished FILE set.
+     */
+    @Synchronized
+    fun checkpoint(taskId: String, progress: String, outputReady: Boolean = false): StudioTask {
+        require(progress.length <= 50000) { "Контрольная точка превышает лимит" }
+        if (outputReady) require(progress.isNotBlank()) { "Готовый результат не может быть пустым" }
+        tasks()
+        val array = read()
+        val index = (0 until array.length()).firstOrNull { array.optJSONObject(it)?.optString("id") == taskId }
+            ?: error("Задача не найдена")
+        val old = decode(array.getJSONObject(index))
+        require(old.state == StudioTaskState.RUNNING) { "Контрольную точку можно сохранить только для выполняемой задачи" }
+        val updated = old.copy(progress = progress, outputReady = outputReady, updatedAt = System.currentTimeMillis())
+        array.put(index, encode(updated))
+        write(array)
+        record(if (outputReady) "output_ready" else "checkpoint", taskId, "chars=" + progress.length)
+        return updated
+    }
+
     @Synchronized
     fun complete(taskId: String, result: String): StudioTask {
         require(result.isNotBlank()) { "Пустой результат задачи" }
-        val done = transition(taskId, setOf(StudioTaskState.RUNNING), StudioTaskState.COMPLETED, result.take(50000))
+        val done = transition(taskId, setOf(StudioTaskState.RUNNING), StudioTaskState.COMPLETED,
+            result.take(50000), clearProgress = true)
         refreshBlocked(done.projectId)
         return done
     }
@@ -298,7 +326,8 @@ class StudioTaskOrchestrator internal constructor(private val root: File) {
         result: String? = null,
         errorMessage: String? = null,
         incrementAttempts: Boolean = false,
-        roleId: String? = null
+        roleId: String? = null,
+        clearProgress: Boolean = false
     ): StudioTask {
         tasks() // validate every record before a state transition can rewrite the ledger
         val array = read()
@@ -309,6 +338,8 @@ class StudioTaskOrchestrator internal constructor(private val root: File) {
         val now = System.currentTimeMillis()
         val updated = old.copy(state = target, roleId = roleId ?: old.roleId,
             result = result ?: old.result, error = errorMessage,
+            progress = if (clearProgress) "" else old.progress,
+            outputReady = if (clearProgress) false else old.outputReady,
             attempts = old.attempts + if (incrementAttempts) 1 else 0, updatedAt = now)
         array.put(index, encode(updated))
         write(array)
