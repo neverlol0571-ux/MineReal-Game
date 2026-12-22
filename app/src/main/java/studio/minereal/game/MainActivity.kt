@@ -40,6 +40,7 @@ private fun MineRealApp() {
     var snapshot by remember { mutableStateOf(DeviceMonitor.snapshot(context)) }
     val workspace = remember { WorkspaceRepository(context) }
     val workspaceTools = remember { ProjectWorkspaceTools(context, workspace) }
+    val projectInspector = remember { WorkspaceProjectInspector(workspaceTools) }
     val orchestrator = remember { StudioTaskOrchestrator(context) }
     val chats = remember { ConversationStore(context) }
     val config = remember { RuntimeConfig(context) }
@@ -54,6 +55,8 @@ private fun MineRealApp() {
     var workspaceFilePath by remember { mutableStateOf("README.md") }
     var workspaceFileContent by remember { mutableStateOf("") }
     var workspaceEntries by remember { mutableStateOf(emptyList<WorkspaceEntry>()) }
+    var inspectionReport by remember { mutableStateOf("") }
+    var inspectionBusy by remember { mutableStateOf(false) }
     var prompt by remember { mutableStateOf("") }
     var chatInput by remember { mutableStateOf("") }
     var selectedProjectId by remember { mutableStateOf("") }
@@ -146,6 +149,16 @@ private fun MineRealApp() {
                 item {
                     SectionTitle("ФАЙЛЫ ПРОЕКТА")
                     if (selectedProjectId.isNotBlank()) {
+                        OutlinedButton(onClick = {
+                            if (!inspectionBusy) scope.launch {
+                                inspectionBusy = true
+                                inspectionReport = withContext(Dispatchers.IO) { projectInspector.inspect(selectedProjectId).render() }
+                                inspectionBusy = false
+                            }
+                        }, enabled = !inspectionBusy, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (inspectionBusy) "Проверка проекта…" else "Проверить структуру и сборку")
+                        }
+                        if (inspectionReport.isNotBlank()) InfoCard("Диагностика проекта", inspectionReport)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = {
                                 runCatching { workspaceTools.list(selectedProjectId) }
