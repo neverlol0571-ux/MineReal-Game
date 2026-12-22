@@ -42,3 +42,4 @@
 - The inspection is static only: it does not execute project code, invoke Gradle or claim that a build succeeded.
 - The main workspace screen exposes the inspection report and performs the scan off the UI thread.
 - Added a second static build-readiness preflight for Android debug APK projects. It checks Gradle settings/build files, wrapper, Android plugin, compileSdk, manifest, source files and test folders without executing project scripts. The result is displayed in the project UI; it is not a build and does not claim an APK was produced.
+- Extracted the build-readiness rules into a deterministic pure evaluator and added JVM unit tests for valid Android prerequisites, missing build files and truncated scans. These tests are part of the Android Gradle test source set.
