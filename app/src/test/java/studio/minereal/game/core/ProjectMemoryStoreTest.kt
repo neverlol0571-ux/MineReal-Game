@@ -1,0 +1,42 @@
+package studio.minereal.game.core
+
+import java.nio.file.Files
+import org.junit.Assert.*
+import org.junit.Test
+
+class ProjectMemoryStoreTest {
+    @Test fun globalAndProjectMemoryRemainSeparated() {
+        val root = Files.createTempDirectory("minereal-memory").toFile()
+        val store = ProjectMemoryStore(root)
+        store.save(MemoryScope.GLOBAL, "Язык", "Предпочитаю русский")
+        store.save(MemoryScope.PROJECT, "Сборка", "Только ARM64", "project_a")
+
+        val globalContext = store.contextForProject()
+        val projectContext = store.contextForProject("project_a")
+
+        assertTrue(globalContext.contains("Предпочитаю русский"))
+        assertFalse(globalContext.contains("Только ARM64"))
+        assertTrue(projectContext.contains("Предпочитаю русский"))
+        assertTrue(projectContext.contains("Только ARM64"))
+        assertFalse(store.contextForProject("project_b").contains("Только ARM64"))
+    }
+
+    @Test fun deletingMemoryRemovesItFromContext() {
+        val root = Files.createTempDirectory("minereal-memory-delete").toFile()
+        val store = ProjectMemoryStore(root)
+        val entry = store.save(MemoryScope.GLOBAL, "Черновик", "Удалить меня")
+        assertTrue(store.delete(MemoryScope.GLOBAL, entry.id))
+        assertFalse(store.contextForProject().contains("Удалить меня"))
+        assertFalse(store.delete(MemoryScope.GLOBAL, entry.id))
+    }
+
+    @Test fun invalidProjectIdsAndOversizedEntriesAreRejected() {
+        val store = ProjectMemoryStore(Files.createTempDirectory("minereal-memory-validation").toFile())
+        assertThrows(IllegalArgumentException::class.java) {
+            store.save(MemoryScope.PROJECT, "X", "Y", "../outside")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            store.save(MemoryScope.GLOBAL, "X", "z".repeat(6001))
+        }
+    }
+}
