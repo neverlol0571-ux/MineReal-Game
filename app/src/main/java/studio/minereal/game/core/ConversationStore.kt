@@ -12,6 +12,11 @@ data class ChatSession(val id: String, val title: String, val updatedAt: Long)
 
 /** Durable local chat history. Corrupt records are reported, never silently discarded. */
 class ConversationStore internal constructor(private val root: File) {
+    companion object {
+        private const val MAX_MESSAGES_FILE_BYTES = 8 * 1024 * 1024L
+        private const val MAX_MESSAGES_PER_SESSION = 5000
+        private const val MAX_SESSION_METADATA_BYTES = 16 * 1024L
+    }
     constructor(context: Context) : this(File(context.filesDir, "minereal_workspace/chats"))
 
     init {
@@ -25,6 +30,7 @@ class ConversationStore internal constructor(private val root: File) {
             val file = File(dir, "session.json")
             if (!file.isFile) throw IOException("Отсутствует файл метаданных чата: ${dir.name}")
             try {
+                if (file.length() > MAX_SESSION_METADATA_BYTES) throw IOException("Метаданные чата слишком велики: ${dir.name}")
                 val meta = JSONObject(file.readText(Charsets.UTF_8))
                 val id = meta.getString("id")
                 if (!isValidSessionId(id) || id != dir.name) throw IOException("Некорректный ID чата: ${dir.name}")
@@ -64,7 +70,13 @@ class ConversationStore internal constructor(private val root: File) {
         val file = File(dir, "messages.json")
         if (!file.isFile) throw IOException("Отсутствует файл сообщений чата: $sessionId")
         try {
+            if (file.length() > MAX_MESSAGES_FILE_BYTES) {
+                throw IOException("История чата превышает безопасный размер; исходный файл сохранён")
+            }
             val array = JSONArray(file.readText(Charsets.UTF_8))
+            if (array.length() > MAX_MESSAGES_PER_SESSION) {
+                throw IOException("История чата содержит больше $MAX_MESSAGES_PER_SESSION сообщений; исходный файл сохранён")
+            }
             return (0 until array.length()).map { index ->
                 val item = array.optJSONObject(index) ?: throw IOException("Повреждена запись сообщения №${index + 1}; исходная история сохранена")
                 val id = item.getString("id")
@@ -90,7 +102,9 @@ class ConversationStore internal constructor(private val root: File) {
         // Validate every existing record before changing either durable file.
         messages(sessionId)
         val file = File(dir, "messages.json")
+        if (file.length() > MAX_MESSAGES_FILE_BYTES) throw IOException("История чата превышает безопасный размер; исходный файл сохранён")
         val array = JSONArray(file.readText(Charsets.UTF_8))
+        if (array.length() >= MAX_MESSAGES_PER_SESSION) throw IOException("Достигнут лимит $MAX_MESSAGES_PER_SESSION сообщений; исходная история сохранена")
         val metaFile = File(dir, "session.json")
         val meta = try { JSONObject(metaFile.readText(Charsets.UTF_8)) } catch (error: Exception) {
             throw IOException("Не удалось проверить метаданные чата $sessionId; исходный файл сохранён", error)
