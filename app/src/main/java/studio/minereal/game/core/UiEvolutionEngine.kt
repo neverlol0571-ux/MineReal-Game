@@ -108,7 +108,7 @@ class UiEvolutionEngine(private val root: File) {
         require(contrast(proposal.text, proposal.surface) >= 4.5) { "Недостаточный контраст текста с карточками" }
         require(contrast(proposal.muted, proposal.background) >= 3.0) { "Недостаточный контраст вторичного текста" }
         require(signature(proposal) != signature(current())) { "Новая тема совпадает с текущей" }
-        val nextHistory = (listOf(current()) + history()).distinctBy { signature(it) }.take(11) + proposal
+        val nextHistory = (listOf(current()) + history()).distinctBy { signature(it) }.take(12)
         writeAtomically(historyFile, org.json.JSONArray().apply { nextHistory.forEach { put(encode(it)) } }.toString(2))
         writeAtomically(currentFile, encode(proposal).toString(2))
         return proposal
