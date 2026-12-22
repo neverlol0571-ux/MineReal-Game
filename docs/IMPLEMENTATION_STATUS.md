@@ -3,11 +3,13 @@
 ## Implemented
 - Native Android app shell with Jetpack Compose and read-only RAM snapshot.
 - App-private workspace, local project creation and persistent task queue.
-- Persistent local chat sessions and message history.\n- Durable project task orchestration ledger with dependency gating, explicit lifecycle transitions, bounded retries, cancellation and event journaling.\n- Local role-based task runner connected to the single GGUF model context. The UI can queue work, load the selected model, execute a bounded batch of up to six tasks and persist generated results by role.
+- Persistent local chat sessions and message history.
+- Durable project task orchestration ledger with dependency gating, explicit lifecycle transitions, bounded retries, cancellation and event journaling.\n- Local role-based task runner connected to the single GGUF model context. The UI can queue work, load the selected model, execute a bounded batch of up to six tasks and persist generated results by role.
 - Runtime preferences for a soft 4–8 GB memory budget, 15–60 FPS target and opt-in network-tools setting.
 - Project ZIP export and import through Android's Storage Access Framework. ZIP extraction rejects path traversal and caps extracted data at 512 MiB.
 - Local GGUF file import into app-private storage with SHA-256 integrity fingerprint, persistent selection, safe catalog validation and deletion.
 - Lead + four resident agent role definitions and two temporary role slots.
+- Project-scoped workspace file tools for bounded listing, UTF-8 text reads and writes; relative-path validation, canonical-root checks, symlink rejection, extension allowlist and per-operation size limits.
 - Live five-second RAM/process-PSS/Android thermal telemetry and a conservative adaptive workload policy (agent concurrency/token hints).
 - Pinned llama.cpp Android JNI binding and ARM64 CMake integration.
 - Kotlin adapter implementing the project's streaming `ModelRuntime` interface.
@@ -15,10 +17,11 @@
 - Android CI configured with the required NDK and CMake versions.
 
 ## Not yet verified or not implemented
-- The native ARM64 integration is still awaiting a successful CI build; an earlier CI failure exposed an overly strict CMake source-match guard, which has now been corrected and is being rebuilt.
+- The native ARM64 integration is still awaiting a successful CI build. The latest inspected CI run failed earlier at Kotlin compilation in MainActivity due to literal escaped newlines; those syntax errors have now been corrected and a new build is queued.
 - Runtime inference speed, peak memory, model compatibility, thermal behavior and stop responsiveness have not yet been measured on the target phone.
 - GPU/Vulkan/Adreno acceleration is not enabled; current integration targets the ARM64 CPU backend.
-- Independent simultaneous LLM agents, agent-to-agent negotiation and autonomous task decomposition. Role profiles currently run sequentially through one model context.\n- Permissioned workspace file-edit tools, generated-code sandbox execution, Gradle builds, APK compilation or game testing from inside the app.
+- Independent simultaneous LLM agents, agent-to-agent negotiation and autonomous task decomposition. Role profiles currently run sequentially through one model context.
+- Automatic agent-driven use of the workspace tools; the file-access API exists but is not yet exposed to the model as callable tools.\n- Permissioned workspace file-edit tools, generated-code sandbox execution, Gradle builds, APK compilation or game testing from inside the app.
 - Generated-code sandbox execution, Gradle builds, APK compilation or game testing from inside the app.
 - Full Android virtual machine, companion pairing, encrypted remote-control protocol or emulator loops.
 - Inference-aware thermal scheduling; current governor only computes conservative workload hints.
