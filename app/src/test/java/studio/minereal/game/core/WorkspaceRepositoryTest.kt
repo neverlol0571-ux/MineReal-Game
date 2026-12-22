@@ -29,6 +29,20 @@ class WorkspaceRepositoryTest {
         assertEquals(damaged, index.readText(Charsets.UTF_8))
     }
 
+    @Test fun readsLegacyIndexWithoutTaskArrayAndUpgradesOnNextWrite() {
+        val root = Files.createTempDirectory("workspace-index-legacy").toFile()
+        val first = repository(root)
+        val project = first.createProject("Legacy project")
+        val index = File(first.workspacePath(), "workspace.json")
+        val legacy = org.json.JSONObject(index.readText(Charsets.UTF_8)).apply { remove("tasks") }
+        index.writeText(legacy.toString(), Charsets.UTF_8)
+
+        val upgraded = repository(root)
+        assertEquals(project.id, upgraded.projects().single().id)
+        upgraded.enqueueTask(project.id, "Continue legacy project")
+        assertTrue(org.json.JSONObject(index.readText(Charsets.UTF_8)).has("tasks"))
+    }
+
     @Test fun projectsAndTasksSurviveRepositoryRecreation() {
         val root = Files.createTempDirectory("workspace-index-persist").toFile()
         val first = repository(root)
