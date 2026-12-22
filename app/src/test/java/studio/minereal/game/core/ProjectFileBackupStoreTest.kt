@@ -43,6 +43,18 @@ class ProjectFileBackupStoreTest {
         assertTrue(f.workspace.read(f.project.id, "README.md").contains("Backup test"))
     }
 
+    @Test fun oversizedFileIsRejectedBeforeCreatingBackup() {
+        val f = fixture()
+        val large = File(f.project.path, "large.txt")
+        large.writeText("x".repeat(300 * 1024), Charsets.UTF_8)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            f.backups.create(f.project.id, listOf("large.txt"))
+        }
+        assertTrue(large.isFile)
+        assertEquals(300 * 1024L, large.length())
+    }
+
     @Test fun corruptedBackupIsRejectedBeforeAnyWorkspaceChange() {
         val f = fixture()
         assertTrue(f.workspace.write(f.project.id, "important.txt", "keep me").success)
