@@ -22,8 +22,8 @@
 - Android CI configured with the required NDK and CMake versions.
 
 ## Not yet verified or not implemented
-- The local memory store, dependency-aware planning, and QA evidence integration are included in PR #3; the latest head CI run is queued.
-- The baseline `main` commit built successfully in GitHub Actions (unit tests and ARM64 debug APK assembly). The expanded assistant + memory PR still requires its own CI run before its APK can be considered validated.
+- The local memory store, dependency-aware planning, QA evidence integration, and prompt-level recovery guidance are included in PR #3.
+- The expanded assistant PR requires a successful CI run for its latest commit before its APK can be considered validated. CI executes JVM unit tests and assembles an ARM64 debug APK.
 - Runtime inference speed, peak memory, model compatibility, thermal behavior and stop responsiveness have not yet been measured on the target phone.
 - GPU/Vulkan/Adreno acceleration is not enabled; current integration targets the ARM64 CPU backend.
 - Independent simultaneous LLM agents and agent-to-agent negotiation are not implemented. Role profiles run sequentially through one model context. A local model-driven task planner now creates a bounded dependency graph and persists validated role tasks atomically.
@@ -65,7 +65,7 @@
 
 ## Task failure feedback loop
 - Local task failures are classified into model/runtime, memory/thermal, workspace I/O, output-protocol and unknown categories.
-- Retry prompts include the previous failure text so the next generation can correct its prior attempt rather than blindly repeating it.
+- Retry prompts include the previous failure text plus category-specific recovery steps for memory/thermal, model runtime, workspace I/O, output protocol and unknown failures.
 - Retryable failures are routed to the engineer role and capped at three total attempts. The task ledger preserves the latest error for UI diagnosis.
 - Added JVM tests for classification categories and diagnostic message bounds.
 - This is a prompt-level repair loop only: it does not execute generated code or claim that a project test/build passed.
@@ -81,3 +81,9 @@
 - The analyzer traverses a capped workspace tree, limits source excerpts and total analysis input, and reports when the scan was truncated.
 - QA tasks receive the dependency report alongside static build-readiness evidence. The report explicitly does not claim that compilation or tests were executed.
 - Added JVM tests for source import edges, Gradle module dependencies and external imports.
+
+
+## File-output transaction validation
+- If the model emits any malformed, unsafe, duplicate or over-limit file block, the workspace executor rejects the complete batch before writing any file.
+- The task runner records rejected file output as a retryable output-protocol failure instead of marking the task completed with unapplied changes.
+- This avoids silently accepting a partial subset of a mixed valid/invalid model response.
