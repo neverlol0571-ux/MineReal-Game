@@ -2,6 +2,7 @@ package studio.minereal.game.core
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -9,6 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -47,8 +49,6 @@ class GenerationCoordinator(
         }
 
         mutableStatus.value = GenerationStatus(GenerationPhase.LOADING, "Проверка и загрузка модели")
-        // Invalidate the coordinator's path before touching native state. If either
-        // unload or load fails, the old path must never be reported as usable.
         loadedPath = null
         try {
             runtime.unload()
@@ -57,18 +57,16 @@ class GenerationCoordinator(
             mutableStatus.value = GenerationStatus(GenerationPhase.IDLE, "Модель загружена")
             Result.success(Unit)
         } catch (cancelled: CancellationException) {
-            runCatching { runtime.unload() }
+            cleanupRuntimeNonCancellable()
             mutableStatus.value = GenerationStatus(GenerationPhase.CANCELLED, "Загрузка модели отменена")
             throw cancelled
         } catch (error: Throwable) {
-            // A runtime may have allocated native resources before returning failure.
-            // Best-effort cleanup makes a subsequent load a clean retry.
             loadedPath = null
-            runCatching { runtime.unload() }
+            cleanupRuntimeNonCancellable()
             mutableStatus.value = GenerationStatus(
                 GenerationPhase.FAILED,
                 message = "Не удалось загрузить модель",
-                error = error.message ?: error::class.java.simpleName
+                error = error.message ?: error.javaClass.simpleName
             )
             Result.failure(error)
         }
@@ -76,9 +74,6 @@ class GenerationCoordinator(
 
     fun stream(sessionId: String, prompt: String, maxTokens: Int = 512, projectId: String? = null): Flow<String> = flow {
         mutex.withLock {
-            // A queued collector cannot replace the cancellation handle of the
-            // generation currently in flight. Clear it even if validation or disk
-            // persistence fails before native generation starts.
             activeJob = coroutineContext[Job]
             var nativeGenerationStarted = false
             try {
@@ -103,8 +98,6 @@ class GenerationCoordinator(
                 mutableStatus.value = GenerationStatus(GenerationPhase.CANCELLED, "Генерация остановлена")
                 throw cancelled
             } catch (error: Throwable) {
-                // Invalidate the native transcript after a partial/failed response.
-                // The runtime can then rebuild its context before the next request.
                 if (nativeGenerationStarted) runtime.cancel()
                 if (!runtime.isLoaded) loadedPath = null
                 mutableStatus.value = GenerationStatus(GenerationPhase.FAILED, error.message ?: "Ошибка генерации")
@@ -126,8 +119,6 @@ class GenerationCoordinator(
     }
 
     suspend fun unload() {
-        // Cancellation must happen before waiting for the mutex; otherwise unload
-        // would wait forever for a long generation that it was supposed to stop.
         cancel()
         mutex.withLock {
             try {
@@ -136,6 +127,12 @@ class GenerationCoordinator(
                 loadedPath = null
                 mutableStatus.value = GenerationStatus(GenerationPhase.IDLE, "Модель выгружена")
             }
+        }
+    }
+
+    private suspend fun cleanupRuntimeNonCancellable() {
+        withContext(NonCancellable) {
+            runCatching { runtime.unload() }
         }
     }
 }

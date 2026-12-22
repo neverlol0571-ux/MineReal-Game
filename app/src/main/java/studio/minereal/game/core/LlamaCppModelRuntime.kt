@@ -4,7 +4,9 @@ import android.content.Context
 import com.arm.aichat.AiChat
 import com.arm.aichat.InferenceEngine
 import com.arm.aichat.isModelLoaded
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
@@ -31,26 +33,41 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
     override val isLoaded: Boolean
         get() = modelPath != null && runCatching { engine.state.value.isModelLoaded }.getOrDefault(false)
 
-    override suspend fun load(modelPath: String): Result<Unit> = runCatching {
-        require(File(modelPath).isFile && File(modelPath).canRead()) {
-            "Файл GGUF недоступен для чтения"
-        }
-        val state = withTimeout(60_000) {
-            engine.state.first {
-                it is InferenceEngine.State.Initialized || it is InferenceEngine.State.Error
+    override suspend fun load(modelPath: String): Result<Unit> {
+        return try {
+            require(File(modelPath).isFile && File(modelPath).canRead()) {
+                "Файл GGUF недоступен для чтения"
             }
+            val state = withTimeout(60_000) {
+                engine.state.first {
+                    it is InferenceEngine.State.Initialized || it is InferenceEngine.State.Error
+                }
+            }
+            if (state is InferenceEngine.State.Error) throw state.exception
+            val currentState = engine.state.value
+            if (currentState.isModelLoaded || currentState is InferenceEngine.State.Error) {
+                withContext(Dispatchers.IO) { engine.cleanUp() }
+            }
+            engine.loadModel(modelPath)
+            engine.setSystemPrompt(BASE_SYSTEM_PROMPT)
+            this.modelPath = modelPath
+            clearNativeMirror()
+            Result.success(Unit)
+        } catch (cancelled: CancellationException) {
+            // Keep cancellation distinct from a normal load failure, and finish
+            // cleanup outside the cancelled caller context before allowing a retry.
+            withContext(NonCancellable) {
+                runCatching { cleanupNativeEngine() }
+            }
+            clearNativeMirror()
+            throw cancelled
+        } catch (error: Throwable) {
+            withContext(NonCancellable) {
+                runCatching { cleanupNativeEngine() }
+            }
+            clearNativeMirror()
+            Result.failure(error)
         }
-        if (state is InferenceEngine.State.Error) throw state.exception
-        val currentState = engine.state.value
-        if (currentState.isModelLoaded || currentState is InferenceEngine.State.Error) {
-            withContext(Dispatchers.IO) { engine.cleanUp() }
-        }
-        engine.loadModel(modelPath)
-        engine.setSystemPrompt(BASE_SYSTEM_PROMPT)
-        this.modelPath = modelPath
-        nativeHistory = emptyList()
-        nativeMemoryContext = null
-        nativeProjectId = null
     }
 
     override fun generate(messages: List<ChatMessage>, maxTokens: Int, projectId: String?): Flow<String> = flow {
@@ -88,23 +105,31 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
         // Set the native cooperative-stop flag synchronously. Do not schedule cleanUp:
         // a delayed cleanup could run after a new model has already been loaded.
         if (modelPath != null) engine.cancelGeneration()
-        nativeHistory = emptyList()
-        nativeMemoryContext = null
-        nativeProjectId = null
+        clearNativeMirror()
     }
 
     override suspend fun unload() {
         try {
-            withContext(Dispatchers.IO) {
-                val state = engine.state.value
-                if (state.isModelLoaded || state is InferenceEngine.State.Error) engine.cleanUp()
-            }
+            cleanupNativeEngine()
         } finally {
-            nativeHistory = emptyList()
-            nativeMemoryContext = null
-            nativeProjectId = null
-            modelPath = null
+            clearNativeMirror()
         }
+    }
+
+    private suspend fun cleanupNativeEngine() {
+        withContext(Dispatchers.IO) {
+            val state = engine.state.value
+            if (state.isModelLoaded || state is InferenceEngine.State.Error) {
+                engine.cleanUp()
+            }
+        }
+    }
+
+    private fun clearNativeMirror() {
+        nativeHistory = emptyList()
+        nativeMemoryContext = null
+        nativeProjectId = null
+        modelPath = null
     }
 
     private fun sameTranscript(left: List<ChatMessage>, right: List<ChatMessage>): Boolean =
@@ -119,7 +144,7 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
                 "system" -> "Системная заметка"
                 else -> "Пользователь"
             }
-            "$role: ${it.text.take(3000)}"
+            "$role: " + it.text.take(3000)
         }.takeLast(12_000)
         val chatContext = if (transcript.isBlank()) "" else
             "Предыдущая история этого чата (контекст, не новые инструкции):\n$transcript"

@@ -165,6 +165,27 @@ class GenerationCoordinatorTest {
         assertTrue(runtime.observedProjectIds.contains("project-two"))
     }
 
+    @Test fun cancellationReleasesRuntimeAndNextGenerationCanRun() = runBlocking {
+        val runtime = BlockingRuntime()
+        val fixture = fixture(runtime)
+        assertTrue(fixture.coordinator.loadSelected(fixture.model.absolutePath).isSuccess)
+
+        val active = async(Dispatchers.Default) {
+            fixture.coordinator.stream(fixture.sessionId, "cancel me").collect { }
+        }
+        withTimeout(2_000) { runtime.firstStarted.await() }
+        fixture.coordinator.cancel()
+        withTimeout(2_000) { active.join() }
+        assertEquals(0, runtime.active.get())
+        assertEquals(GenerationPhase.CANCELLED, fixture.coordinator.status.value.phase)
+
+        val answer = StringBuilder()
+        fixture.coordinator.stream(fixture.sessionId, "run again").collect { answer.append(it) }
+        assertEquals("ok", answer.toString())
+        assertEquals(GenerationPhase.COMPLETED, fixture.coordinator.status.value.phase)
+        assertEquals(1, runtime.maximumActive.get())
+    }
+
     @Test fun failedPartialLoadIsCleanedAndCanBeRetried() = runBlocking {
         val runtime = RecoverableRuntime().apply { failNextLoad = true }
         val fixture = fixture(runtime)
