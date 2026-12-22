@@ -88,7 +88,9 @@ private fun MineRealApp() {
     val projects = remember(revision) { workspace.projects() }
     val models = remember(revision) { modelCatalog.models() }
     val decision = remember(snapshot) { AdaptiveResourceGovernor.decide(snapshot, appInForeground = true) }
-    val tasks = remember(revision, selectedProjectId) { orchestrator.tasks(selectedProjectId) }
+    val tasksResult = remember(revision, selectedProjectId) { runCatching { orchestrator.tasks(selectedProjectId) } }
+    val tasks = tasksResult.getOrDefault(emptyList())
+    val taskLedgerError = tasksResult.exceptionOrNull()?.message
     val sessionsResult = remember(revision) { runCatching { chats.sessions().filterNot { it.title.startsWith("Внутреннее: UI evolution") } } }
     val sessions = sessionsResult.getOrDefault(emptyList())
     val messagesResult = remember(revision, selectedChatId) { runCatching { chats.messages(selectedChatId) } }
@@ -300,6 +302,7 @@ private fun MineRealApp() {
                 if (selectedTab == "studio") {
                 item {
                     SectionTitle("ЗАДАЧИ И АГЕНТЫ ПРОЕКТА")
+                    taskLedgerError?.let { InfoCard("Очередь задач недоступна", "$it. Исходный файл не перезаписывался; сначала восстанови данные очереди.") }
                     OutlinedTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), minLines = 3, label = { Text("Задача для ИИ-разработчика") }, placeholder = { Text("Опиши приложение, игру или бота...") })
                     Button(onClick = {
                         runCatching {
