@@ -85,12 +85,19 @@ class ConversationStore internal constructor(private val root: File) {
         require(isValidSessionId(sessionId)) { "Некорректный ID диалога" }
         val dir = File(root, sessionId)
         require(dir.canonicalPath.startsWith(root.canonicalPath + File.separator) && dir.isDirectory)
+        // Validate every existing record before changing either durable file.
+        messages(sessionId)
         val file = File(dir, "messages.json")
-        val array = if (file.exists()) JSONArray(file.readText(Charsets.UTF_8)) else JSONArray()
+        val array = JSONArray(file.readText(Charsets.UTF_8))
+        val metaFile = File(dir, "session.json")
+        val meta = try { JSONObject(metaFile.readText(Charsets.UTF_8)) } catch (error: Exception) {
+            throw IOException("Не удалось проверить метаданные чата $sessionId; исходный файл сохранён", error)
+        }
+        if (meta.optString("id") != sessionId || !meta.has("updatedAt")) {
+            throw IOException("Некорректные метаданные чата $sessionId; исходный файл сохранён")
+        }
         array.put(JSONObject().put("id", UUID.randomUUID().toString()).put("role", role).put("text", text.take(50000)).put("createdAt", System.currentTimeMillis()))
         atomicWrite(file, array.toString())
-        val metaFile = File(dir, "session.json")
-        val meta = JSONObject(metaFile.readText(Charsets.UTF_8))
         meta.put("updatedAt", System.currentTimeMillis())
         if (role == "user" && meta.optString("title") == "Новый чат") meta.put("title", text.take(60))
         atomicWrite(metaFile, meta.toString(2))
