@@ -336,7 +336,7 @@ private fun MineRealApp() {
                                     if (!generationCoordinator.isLoaded(config.selectedModelPath)) {
                                         generationCoordinator.loadSelected(config.selectedModelPath).getOrThrow()
                                     }
-                                    val result = taskExecution.runBatch(selectedProjectId, 6)
+                                    val result = taskExecution.runBatch(selectedProjectId, 12)
                                     notice = "Готово: ${result.completed}; ошибок: ${result.failed}; осталось: ${result.remaining}"
                                     workspaceEntries = withContext(Dispatchers.IO) { workspaceTools.list(selectedProjectId) }
                                     revision++
