@@ -56,6 +56,8 @@ private fun MineRealApp() {
     var workspaceFilePath by remember { mutableStateOf("README.md") }
     var workspaceFileContent by remember { mutableStateOf("") }
     var workspaceEntries by remember { mutableStateOf(emptyList<WorkspaceEntry>()) }
+    var rollbackEntries by remember { mutableStateOf(emptyList<ProjectFileBackupStore.Backup>()) }
+    var rollbackCandidate by remember { mutableStateOf<ProjectFileBackupStore.Backup?>(null) }
     var inspectionReport by remember { mutableStateOf("") }
     var inspectionBusy by remember { mutableStateOf(false) }
     var prompt by remember { mutableStateOf("") }
@@ -194,6 +196,33 @@ private fun MineRealApp() {
                                 if (result.success) workspaceEntries = withContext(Dispatchers.IO) { workspaceTools.list(selectedProjectId) }
                             }
                         }, enabled = selectedProjectId.isNotBlank() && workspaceFilePath.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Сохранить файл в проект") }
+                        OutlinedButton(onClick = {
+                            scope.launch { rollbackEntries = withContext(Dispatchers.IO) { backupStore.list(selectedProjectId) } }
+                        }, modifier = Modifier.fillMaxWidth()) { Text("История резервных копий агента") }
+                        rollbackEntries.take(8).forEach { backup ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("${backup.fileCount} файлов · ${backup.createdAt}", color = Color.LightGray, fontSize = 11.sp)
+                                TextButton(onClick = { rollbackCandidate = backup }) { Text("Откатить") }
+                            }
+                        }
+                        rollbackCandidate?.let { backup ->
+                            AlertDialog(
+                                onDismissRequest = { rollbackCandidate = null },
+                                title = { Text("Откатить изменения агента?") },
+                                text = { Text("Будут восстановлены ${backup.fileCount} файлов. Текущие версии будут заменены.") },
+                                confirmButton = { TextButton(onClick = {
+                                    scope.launch {
+                                        val result = withContext(Dispatchers.IO) { runCatching { backupStore.restore(selectedProjectId, backup.id) } }
+                                        notice = result.getOrElse { it.message ?: "Ошибка отката" }
+                                        workspaceEntries = withContext(Dispatchers.IO) { workspaceTools.list(selectedProjectId) }
+                                        rollbackEntries = withContext(Dispatchers.IO) { backupStore.list(selectedProjectId) }
+                                        rollbackCandidate = null
+                                        revision++
+                                    }
+                                }) { Text("Подтвердить откат") } },
+                                dismissButton = { TextButton(onClick = { rollbackCandidate = null }) { Text("Отмена") } }
+                            )
+                        }
                         Text("Редактор работает только внутри приватной папки выбранного проекта. Лимит записи — 256 КБ за файл.", color = Color.Gray, fontSize = 11.sp)
                     } else InfoCard("Сначала выбери проект", "Файловая среда привязана к выбранному проекту.")
                 }
