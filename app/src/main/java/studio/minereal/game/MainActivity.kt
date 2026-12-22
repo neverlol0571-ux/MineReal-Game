@@ -413,7 +413,7 @@ private fun MineRealApp() {
                                     val loadResult = generationCoordinator.loadSelected(config.selectedModelPath)
                                     loadResult.getOrThrow()
                                 }
-                                generationCoordinator.stream(targetChat, userPrompt, 512).collect { piece ->
+                                generationCoordinator.stream(targetChat, userPrompt, 512, selectedProjectId).collect { piece ->
                                     generatedDraft += piece
                                 }
                                 notice = "Ответ локальной модели сохранён"
@@ -424,7 +424,7 @@ private fun MineRealApp() {
                                     try {
                                         val internalChat = chats.createSession("Внутреннее: UI evolution")
                                         val themeProposal = StringBuilder()
-                                        generationCoordinator.stream(internalChat.id, uiEvolution.modelPrompt(), 420).collect { themeProposal.append(it) }
+                                        generationCoordinator.stream(internalChat.id, uiEvolution.modelPrompt(), 420, selectedProjectId).collect { themeProposal.append(it) }
                                         uiTheme = uiEvolution.applyModelProposal(themeProposal.toString())
                                         themeUpdated = true
                                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -435,7 +435,7 @@ private fun MineRealApp() {
                                     try {
                                         val layoutChat = chats.createSession("Внутреннее: UI layout evolution")
                                         val layoutProposal = StringBuilder()
-                                        generationCoordinator.stream(layoutChat.id, uiLayoutEvolution.modelPrompt(), 180).collect { layoutProposal.append(it) }
+                                        generationCoordinator.stream(layoutChat.id, uiLayoutEvolution.modelPrompt(), 180, selectedProjectId).collect { layoutProposal.append(it) }
                                         uiLayout = uiLayoutEvolution.applyModelProposal(layoutProposal.toString())
                                         layoutUpdated = true
                                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -545,7 +545,7 @@ private fun MineRealApp() {
                                     }
                                     val session = chats.createSession("Внутреннее: UI layout evolution")
                                     val output = StringBuilder()
-                                    generationCoordinator.stream(session.id, uiLayoutEvolution.modelPrompt(), 180).collect { output.append(it) }
+                                    generationCoordinator.stream(session.id, uiLayoutEvolution.modelPrompt(), 180, selectedProjectId).collect { output.append(it) }
                                     uiLayout = uiLayoutEvolution.applyModelProposal(output.toString())
                                     notice = "Компоновка обновлена: ${uiLayout.name}"
                                 } catch (error: Throwable) {

@@ -34,7 +34,7 @@ class LocalTaskExecutionService(
             $goal
         """.trimIndent()
         val output = StringBuilder()
-        generation.stream(chat.id, request, 1800).collect { output.append(it) }
+        generation.stream(chat.id, request, 1800, projectId).collect { output.append(it) }
         require(output.isNotBlank()) { "Модель не сформировала план" }
         val plan = TaskPlanParser.parse(output.toString())
         return orchestrator.enqueuePlan(projectId, plan)
@@ -125,7 +125,7 @@ class LocalTaskExecutionService(
                     """.trimIndent() else ""
                     val generationRequest = "$instruction\n\n$request\n\n$resumeContext"
                     var nextCheckpoint = output.length + 2048
-                    generation.stream(chat.id, generationRequest, 2048).collect { chunk ->
+                    generation.stream(chat.id, generationRequest, 2048, projectId).collect { chunk ->
                         output.append(chunk)
                         if (output.length >= nextCheckpoint) {
                             orchestrator.checkpoint(task.id, output.toString())

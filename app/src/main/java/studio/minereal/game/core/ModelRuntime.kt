@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.flow
 interface ModelRuntime {
     val isLoaded: Boolean
     suspend fun load(modelPath: String): Result<Unit>
-    fun generate(messages: List<ChatMessage>, maxTokens: Int = 512): Flow<String>
+    fun generate(messages: List<ChatMessage>, maxTokens: Int = 512, projectId: String? = null): Flow<String>
     fun cancel()
     suspend fun unload()
 }
@@ -20,7 +20,7 @@ class UnavailableModelRuntime : ModelRuntime {
     override val isLoaded: Boolean = false
     override suspend fun load(modelPath: String): Result<Unit> =
         Result.failure(IllegalStateException("Локальный inference backend ещё не подключён"))
-    override fun generate(messages: List<ChatMessage>, maxTokens: Int): Flow<String> = flow {
+    override fun generate(messages: List<ChatMessage>, maxTokens: Int, projectId: String?): Flow<String> = flow {
         throw IllegalStateException("Модель не загружена: inference backend недоступен")
     }
     override fun cancel() = Unit

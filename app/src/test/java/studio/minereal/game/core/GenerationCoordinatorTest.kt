@@ -24,13 +24,15 @@ class GenerationCoordinatorTest {
         val release = CompletableDeferred<Unit>()
         val active = AtomicInteger()
         val maximumActive = AtomicInteger()
+        val observedProjectIds = java.util.Collections.synchronizedList(mutableListOf<String?>())
 
         override val isLoaded: Boolean get() = loaded
         override suspend fun load(modelPath: String): Result<Unit> {
             loaded = true
             return Result.success(Unit)
         }
-        override fun generate(messages: List<ChatMessage>, maxTokens: Int): Flow<String> = flow {
+        override fun generate(messages: List<ChatMessage>, maxTokens: Int, projectId: String?): Flow<String> = flow {
+            observedProjectIds.add(projectId)
             val count = active.incrementAndGet()
             maximumActive.updateAndGet { maxOf(it, count) }
             try {
@@ -78,11 +80,11 @@ class GenerationCoordinatorTest {
         assertEquals(0, runtime.active.get())
 
         val first = async(Dispatchers.Default) {
-            coordinator.stream(firstSession.id, "first", 16).collect { }
+            coordinator.stream(firstSession.id, "first", 16, "project-one").collect { }
         }
         withTimeout(2_000) { runtime.firstStarted.await() }
         val second = async(Dispatchers.Default) {
-            coordinator.stream(secondSession.id, "second", 16).collect { }
+            coordinator.stream(secondSession.id, "second", 16, "project-two").collect { }
         }
 
         // Give the second collector time to reach the coordinator while the first
@@ -92,5 +94,7 @@ class GenerationCoordinatorTest {
         runtime.release.complete(Unit)
         withTimeout(2_000) { first.await(); second.await() }
         assertEquals(1, runtime.maximumActive.get())
+        assertTrue(runtime.observedProjectIds.contains("project-one"))
+        assertTrue(runtime.observedProjectIds.contains("project-two"))
     }
 }

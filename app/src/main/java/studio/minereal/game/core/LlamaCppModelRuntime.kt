@@ -26,6 +26,7 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
     @Volatile private var modelPath: String? = null
     @Volatile private var nativeHistory: List<ChatMessage> = emptyList()
     @Volatile private var nativeMemoryContext: String? = null
+    @Volatile private var nativeProjectId: String? = null
 
     override val isLoaded: Boolean
         get() = modelPath != null && runCatching { engine.state.value.isModelLoaded }.getOrDefault(false)
@@ -49,9 +50,10 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
         this.modelPath = modelPath
         nativeHistory = emptyList()
         nativeMemoryContext = null
+        nativeProjectId = null
     }
 
-    override fun generate(messages: List<ChatMessage>, maxTokens: Int): Flow<String> = flow {
+    override fun generate(messages: List<ChatMessage>, maxTokens: Int, projectId: String?): Flow<String> = flow {
         val path = modelPath ?: error("Сначала загрузите модель")
         require(engine.state.value.isModelLoaded) { "Локальная модель не загружена" }
         require(maxTokens in 1..1024) { "Лимит токенов должен быть от 1 до 1024" }
@@ -59,9 +61,9 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
         require(lastUserIndex >= 0) { "В истории нет пользовательского сообщения" }
         val previous = messages.take(lastUserIndex)
         val currentPrompt = messages[lastUserIndex].text
-        val currentMemoryContext = memory.contextForProject(maxChars = 5000)
+        val currentMemoryContext = memory.contextForProject(projectId, maxChars = 5000)
 
-        if (!sameTranscript(nativeHistory, previous) || nativeMemoryContext != currentMemoryContext) {
+        if (!sameTranscript(nativeHistory, previous) || nativeMemoryContext != currentMemoryContext || nativeProjectId != projectId) {
             val state = engine.state.value
             if (state.isModelLoaded || state is InferenceEngine.State.Error) {
                 withContext(Dispatchers.IO) { engine.cleanUp() }
@@ -70,6 +72,7 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
             engine.setSystemPrompt(buildSystemPrompt(previous, currentMemoryContext))
             nativeHistory = previous
             nativeMemoryContext = currentMemoryContext
+            nativeProjectId = projectId
         }
 
         val answer = StringBuilder()
@@ -87,6 +90,7 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
         if (modelPath != null) engine.cancelGeneration()
         nativeHistory = emptyList()
         nativeMemoryContext = null
+        nativeProjectId = null
     }
 
     override suspend fun unload() {
@@ -98,6 +102,7 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
         } finally {
             nativeHistory = emptyList()
             nativeMemoryContext = null
+            nativeProjectId = null
             modelPath = null
         }
     }

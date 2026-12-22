@@ -58,7 +58,7 @@ class GenerationCoordinator(
         result
     }
 
-    fun stream(sessionId: String, prompt: String, maxTokens: Int = 512): Flow<String> = flow {
+    fun stream(sessionId: String, prompt: String, maxTokens: Int = 512, projectId: String? = null): Flow<String> = flow {
         mutex.withLock {
             // A queued collector cannot replace the cancellation handle of the
             // generation currently in flight. Clear it even if validation or disk
@@ -72,7 +72,7 @@ class GenerationCoordinator(
                 mutableStatus.value = GenerationStatus(GenerationPhase.GENERATING, "Модель генерирует ответ")
                 val history = conversations.messages(sessionId).takeLast(48)
                 val answer = StringBuilder()
-                runtime.generate(history, maxTokens).collect { delta ->
+                runtime.generate(history, maxTokens, projectId).collect { delta ->
                     if (delta.isNotEmpty()) {
                         answer.append(delta)
                         emit(delta)
