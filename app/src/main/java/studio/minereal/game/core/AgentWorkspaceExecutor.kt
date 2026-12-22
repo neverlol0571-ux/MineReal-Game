@@ -20,6 +20,10 @@ class AgentWorkspaceExecutor(
         val written = mutableListOf<String>()
         val rejected = parsed.rejected.toMutableList()
         val backupId = if (parsed.files.isNotEmpty()) backups.create(projectId, parsed.files.map { it.path }).id else null
+        if (backupId != null && !backups.matchesCurrentState(projectId, backupId)) {
+            rejected += "Обнаружен конфликт: файлы изменились после создания резервной копии. Изменения агента не применены."
+            return ApplyResult(emptyList(), rejected, backupId)
+        }
         parsed.files.forEach { block ->
             val result = workspace.write(projectId, block.path, block.content)
             if (result.success) {
