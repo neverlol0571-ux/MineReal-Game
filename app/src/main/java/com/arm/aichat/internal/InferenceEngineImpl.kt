@@ -275,11 +275,16 @@ internal class InferenceEngineImpl private constructor(
             }
         }
 
+    /** Requests a cooperative stop without waiting for or unloading native resources. */
+    override fun cancelGeneration() {
+        _cancelGeneration = true
+    }
+
     /**
      * Unloads the model and frees resources, or reset error states
      */
     override fun cleanUp() {
-        _cancelGeneration = true
+        cancelGeneration()
         runBlocking(llamaDispatcher) {
             when (val state = _state.value) {
                 is InferenceEngine.State.ModelReady -> {
@@ -310,7 +315,7 @@ internal class InferenceEngineImpl private constructor(
      * Cancel all ongoing coroutines and free GGML backends
      */
     override fun destroy() {
-        _cancelGeneration = true
+        cancelGeneration()
         runBlocking(llamaDispatcher) {
             _readyForSystemPrompt = false
             when(_state.value) {
