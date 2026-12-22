@@ -60,17 +60,18 @@ class GenerationCoordinator(
 
     fun stream(sessionId: String, prompt: String, maxTokens: Int = 512): Flow<String> = flow {
         mutex.withLock {
-            // Set this only after acquiring the lock: a queued collector must never
-            // replace the cancellation handle of the generation currently in flight.
+            // A queued collector cannot replace the cancellation handle of the
+            // generation currently in flight. Clear it even if validation or disk
+            // persistence fails before native generation starts.
             activeJob = coroutineContext[Job]
-            require(prompt.isNotBlank()) { "Пустой запрос" }
-            require(maxTokens in 1..4096) { "Недопустимый лимит токенов" }
-            require(runtime.isLoaded && loadedPath != null) { "Сначала загрузите локальную модель" }
-            conversations.append(sessionId, "user", prompt)
-            mutableStatus.value = GenerationStatus(GenerationPhase.GENERATING, "Модель генерирует ответ")
-            val history = conversations.messages(sessionId).takeLast(48)
-            val answer = StringBuilder()
             try {
+                require(prompt.isNotBlank()) { "Пустой запрос" }
+                require(maxTokens in 1..4096) { "Недопустимый лимит токенов" }
+                require(runtime.isLoaded && loadedPath != null) { "Сначала загрузите локальную модель" }
+                conversations.append(sessionId, "user", prompt)
+                mutableStatus.value = GenerationStatus(GenerationPhase.GENERATING, "Модель генерирует ответ")
+                val history = conversations.messages(sessionId).takeLast(48)
+                val answer = StringBuilder()
                 runtime.generate(history, maxTokens).collect { delta ->
                     if (delta.isNotEmpty()) {
                         answer.append(delta)
@@ -83,7 +84,7 @@ class GenerationCoordinator(
                 mutableStatus.value = GenerationStatus(GenerationPhase.CANCELLED, "Генерация остановлена")
                 throw cancelled
             } catch (error: Throwable) {
-                mutableStatus.value = GenerationStatus(GenerationPhase.FAILED, error = error.message ?: "Ошибка генерации")
+                mutableStatus.value = GenerationStatus(GenerationPhase.FAILED, error.message ?: "Ошибка генерации")
                 throw error
             } finally {
                 activeJob = null
@@ -91,7 +92,7 @@ class GenerationCoordinator(
         }
     }.catch { error ->
         if (error !is CancellationException) mutableStatus.value =
-            GenerationStatus(GenerationPhase.FAILED, error = error.message ?: "Ошибка генерации")
+            GenerationStatus(GenerationPhase.FAILED, error.message ?: "Ошибка генерации")
         throw error
     }
 
