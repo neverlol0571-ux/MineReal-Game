@@ -51,4 +51,16 @@ class ConversationStoreTest {
         assertThrows(IOException::class.java) { store.messages(session.id) }
         assertEquals(damaged, file.readText())
     }
+    @Test fun appendRefusesToModifyDamagedHistory() {
+        val root = tempRoot()
+        val store = ConversationStore(root)
+        val session = store.createSession()
+        val file = File(root, "${session.id}/messages.json")
+        val damaged = """[null]"""
+        file.writeText(damaged)
+
+        assertThrows(IOException::class.java) { store.append(session.id, "user", "new message") }
+        assertEquals(damaged, file.readText())
+    }
+
 }
