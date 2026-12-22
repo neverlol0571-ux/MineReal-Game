@@ -10,6 +10,7 @@
 - Local GGUF file import into app-private storage with SHA-256 integrity fingerprint, persistent selection, safe catalog validation and deletion.
 - Lead + four resident agent role definitions and two temporary role slots.
 - Project-scoped workspace file tools for bounded listing, UTF-8 text reads and writes; relative-path validation, canonical-root checks, symlink rejection, extension allowlist and per-operation size limits.
+- Compose project file browser/editor for listing the project root, opening supported text files and saving bounded edits into app-private project storage.
 - Live five-second RAM/process-PSS/Android thermal telemetry and a conservative adaptive workload policy (agent concurrency/token hints).
 - Pinned llama.cpp Android JNI binding and ARM64 CMake integration.
 - Kotlin adapter implementing the project's streaming `ModelRuntime` interface.
@@ -21,7 +22,7 @@
 - Runtime inference speed, peak memory, model compatibility, thermal behavior and stop responsiveness have not yet been measured on the target phone.
 - GPU/Vulkan/Adreno acceleration is not enabled; current integration targets the ARM64 CPU backend.
 - Independent simultaneous LLM agents, agent-to-agent negotiation and autonomous task decomposition. Role profiles currently run sequentially through one model context.
-- Automatic agent-driven use of the workspace tools; the file-access API exists but is not yet exposed to the model as callable tools.\n- Permissioned workspace file-edit tools, generated-code sandbox execution, Gradle builds, APK compilation or game testing from inside the app.
+- Automatic agent-driven use of the workspace tools; the file-access API and manual editor exist, but the model cannot yet invoke file tools autonomously.\n- Permissioned workspace file-edit tools, generated-code sandbox execution, Gradle builds, APK compilation or game testing from inside the app.
 - Generated-code sandbox execution, Gradle builds, APK compilation or game testing from inside the app.
 - Full Android virtual machine, companion pairing, encrypted remote-control protocol or emulator loops.
 - Inference-aware thermal scheduling; current governor only computes conservative workload hints.
