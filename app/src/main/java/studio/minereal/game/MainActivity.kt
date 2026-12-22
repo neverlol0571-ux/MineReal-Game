@@ -40,6 +40,7 @@ private fun MineRealApp() {
     var snapshot by remember { mutableStateOf(DeviceMonitor.snapshot(context)) }
     val workspace = remember { WorkspaceRepository(context) }
     val workspaceTools = remember { ProjectWorkspaceTools(context, workspace) }
+    val backupStore = remember { ProjectFileBackupStore(context, workspaceTools) }
     val projectInspector = remember { WorkspaceProjectInspector(workspaceTools) }
     val orchestrator = remember { StudioTaskOrchestrator(context) }
     val chats = remember { ConversationStore(context) }
@@ -47,7 +48,7 @@ private fun MineRealApp() {
     val modelCatalog = remember { ModelCatalog(context) }
     val modelRuntime = remember { LlamaCppModelRuntime(context) }
     val generationCoordinator = remember { GenerationCoordinator(modelCatalog, chats, modelRuntime) }
-    val taskExecution = remember { LocalTaskExecutionService(orchestrator, chats, generationCoordinator, workspaceTools) }
+    val taskExecution = remember { LocalTaskExecutionService(orchestrator, chats, generationCoordinator, workspaceTools, backupStore) }
     var generationBusy by remember { mutableStateOf(false) }
     var generatedDraft by remember { mutableStateOf("") }
     var revision by remember { mutableIntStateOf(0) }
