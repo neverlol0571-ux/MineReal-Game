@@ -12,7 +12,7 @@ interface ModelRuntime {
     suspend fun load(modelPath: String): Result<Unit>
     fun generate(messages: List<ChatMessage>, maxTokens: Int = 512): Flow<String>
     fun cancel()
-    fun unload()
+    suspend fun unload()
 }
 
 /** Explicit fallback until a real ARM64 inference library is bundled. */
@@ -24,5 +24,5 @@ class UnavailableModelRuntime : ModelRuntime {
         throw IllegalStateException("Модель не загружена: inference backend недоступен")
     }
     override fun cancel() = Unit
-    override fun unload() = Unit
+    override suspend fun unload() = Unit
 }
