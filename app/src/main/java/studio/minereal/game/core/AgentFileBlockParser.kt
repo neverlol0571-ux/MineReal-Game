@@ -14,7 +14,7 @@ class AgentFileBlockParser {
         val seen = mutableSetOf<String>()
         matches.forEach { match ->
             val path = match.groupValues[1].trim()
-            val normalized = path.replace('\\\\', '/')
+            val normalized = path.replace(92.toChar(), '/')
             val segments = normalized.split("/")
             val invalid = normalized.isBlank() || normalized.length > 512 ||
                 normalized.startsWith("/") || normalized.contains(":") ||
