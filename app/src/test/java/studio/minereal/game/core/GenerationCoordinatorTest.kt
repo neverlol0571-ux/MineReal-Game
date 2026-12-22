@@ -2,6 +2,8 @@ package studio.minereal.game.core
 
 import android.content.ContextWrapper
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
@@ -51,7 +53,16 @@ class GenerationCoordinatorTest {
         val catalog = ModelCatalog(context)
         val model = File(root, "minereal_workspace/models/test.gguf").apply {
             parentFile?.mkdirs()
-            writeText("test")
+            // ModelCatalog now rejects files without a recognizable GGUF header.
+            // A minimal header is sufficient here because this test uses a fake runtime.
+            writeBytes(
+                ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN)
+                    .put(byteArrayOf('G'.code.toByte(), 'G'.code.toByte(), 'U'.code.toByte(), 'F'.code.toByte()))
+                    .putInt(3)
+                    .putLong(1L)
+                    .putLong(1L)
+                    .array() + ByteArray(16)
+            )
         }
         val conversations = ConversationStore(context)
         val firstSession = conversations.createSession("first")
