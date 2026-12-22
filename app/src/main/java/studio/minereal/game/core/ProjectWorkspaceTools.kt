@@ -29,6 +29,9 @@ class ProjectWorkspaceTools(context: Context, private val repository: WorkspaceR
         return root
     }
 
+    /** Returns the canonical private project root for an explicitly consented build process. */
+    internal fun buildDirectory(projectId: String): File = projectRoot(projectId)
+
     private fun resolve(root: File, relativePath: String, allowMissingLeaf: Boolean): File {
         val raw = relativePath.trim()
         require(raw.isNotEmpty() && raw.length <= 512) { "Некорректный путь" }
