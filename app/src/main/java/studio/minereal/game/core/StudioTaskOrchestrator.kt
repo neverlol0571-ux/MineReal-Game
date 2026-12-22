@@ -132,6 +132,29 @@ class StudioTaskOrchestrator(context: Context) {
         return task
     }
 
+    /** Atomically inserts a bounded DAG plan; dependencies can only point backward. */
+    @Synchronized
+    fun enqueuePlan(projectId: String, plan: List<PlannedAgentTask>): List<StudioTask> {
+        require(projectId.isNotBlank()) { "Не указан проект" }
+        require(plan.size in 2..8) { "Недопустимый размер плана" }
+        require(plan.any { it.roleId == "qa" }) { "План должен содержать этап проверки качества" }
+        val now = System.currentTimeMillis()
+        val created = ArrayList<StudioTask>(plan.size)
+        plan.forEachIndexed { index, item ->
+            require(residentAgents.any { it.roleId == item.roleId }) { "Неизвестная роль агента" }
+            require(item.prompt.isNotBlank() && item.prompt.length <= 3000) { "Некорректная задача плана" }
+            require(item.dependencies.distinct().size == item.dependencies.size && item.dependencies.all { it in 0 until index }) { "План содержит циклическую или некорректную зависимость" }
+            val dependencies = item.dependencies.map { created[it].id }
+            created += StudioTask(UUID.randomUUID().toString(), projectId, item.prompt, item.roleId,
+                if (dependencies.isEmpty()) StudioTaskState.QUEUED else StudioTaskState.BLOCKED,
+                dependencies, 0, now, now)
+        }
+        val snapshot = read()
+        created.forEach { snapshot.put(encode(it)) }
+        write(snapshot)
+        created.forEach { record("planned", it.id, "role=" + it.roleId + ";deps=" + it.dependencies.size) }
+        return created
+    }
     /** Claims only dependency-ready work; a task cannot be claimed twice. */
     @Synchronized
     fun claimNext(projectId: String, roleId: String): StudioTask? {
