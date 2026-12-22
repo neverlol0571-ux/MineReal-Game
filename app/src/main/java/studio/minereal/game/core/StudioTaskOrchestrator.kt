@@ -192,6 +192,13 @@ class StudioTaskOrchestrator internal constructor(private val root: File) {
             write(array)
             recoveredIds.forEach { record("recovered_after_process_stop", it, "RUNNING->QUEUED") }
         }
+        // Also reconcile a crash that happened after saving a prerequisite
+        // but before its dependents were released or marked failed.
+        if (projectId == null) {
+            tasks().map { it.projectId }.distinct().forEach(::refreshBlocked)
+        } else {
+            refreshBlocked(projectId)
+        }
         return recovered
     }
 
