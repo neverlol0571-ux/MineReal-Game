@@ -247,9 +247,11 @@ internal class InferenceEngineImpl private constructor(
             } else {
                 Log.i(TAG, "Assistant generation complete. Awaiting user prompt...")
             }
+            _cancelGeneration = false
             _state.value = InferenceEngine.State.ModelReady
         } catch (e: CancellationException) {
             Log.i(TAG, "Assistant generation's flow collection cancelled.")
+            _cancelGeneration = false
             _state.value = InferenceEngine.State.ModelReady
             throw e
         } catch (e: Exception) {
@@ -277,7 +279,12 @@ internal class InferenceEngineImpl private constructor(
 
     /** Requests a cooperative stop without waiting for or unloading native resources. */
     override fun cancelGeneration() {
-        _cancelGeneration = true
+        // Do not poison the next request when there is no active generation.
+        if (_state.value is InferenceEngine.State.ProcessingUserPrompt ||
+            _state.value is InferenceEngine.State.Generating
+        ) {
+            _cancelGeneration = true
+        }
     }
 
     /**
