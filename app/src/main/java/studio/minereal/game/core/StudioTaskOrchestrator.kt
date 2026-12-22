@@ -4,6 +4,8 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
 import java.util.UUID
 
 enum class StudioTaskState { QUEUED, RUNNING, BLOCKED, COMPLETED, FAILED, CANCELLED }
@@ -29,8 +31,18 @@ data class AgentSlot(val roleId: String, val title: String, val temporary: Boole
  * execute generated code or launch independent LLM instances.
  * All state is app-private and every transition is validated.
  */
-class StudioTaskOrchestrator(context: Context) {
-    private val root = File(context.filesDir, "minereal_workspace/orchestrator").apply { mkdirs() }
+class StudioTaskOrchestrator internal constructor(private val root: File) {
+    constructor(context: Context) : this(File(context.filesDir, "minereal_workspace/orchestrator"))
+
+    companion object {
+        private const val MAX_LEDGER_BYTES = 8 * 1024 * 1024L
+        private const val MAX_TASKS = 5000
+    }
+
+    init {
+        if (!root.exists() && !root.mkdirs()) throw IOException("Не удалось создать каталог очереди задач")
+        if (!root.isDirectory) throw IOException("Каталог очереди задач недоступен")
+    }
     private val ledger = File(root, "tasks.json")
     private val events = File(root, "events.jsonl")
     private val maxAttempts = 3
@@ -44,31 +56,60 @@ class StudioTaskOrchestrator(context: Context) {
     )
 
     @Synchronized
-    private fun read(): JSONArray = if (ledger.isFile) {
-        runCatching { JSONArray(ledger.readText()) }.getOrElse { JSONArray() }
-    } else JSONArray()
+    private fun read(): JSONArray {
+        if (!ledger.exists()) return JSONArray()
+        if (!ledger.isFile) throw IOException("Файл очереди задач недоступен")
+        if (ledger.length() > MAX_LEDGER_BYTES) throw IOException("Файл очереди задач превышает безопасный размер; исходник сохранён")
+        val array = try { JSONArray(ledger.readText(Charsets.UTF_8)) } catch (error: Exception) {
+            throw IOException("Не удалось прочитать очередь задач; исходный файл сохранён", error)
+        }
+        if (array.length() > MAX_TASKS) throw IOException("В очереди больше $MAX_TASKS задач; исходный файл сохранён")
+        return array
+    }
 
     @Synchronized
     private fun write(array: JSONArray) {
-        val temp = File(root, "tasks.json.tmp")
-        temp.writeText(array.toString(2))
-        if (!temp.renameTo(ledger)) {
-            ledger.writeText(temp.readText())
-            temp.delete()
+        if (array.length() > MAX_TASKS) throw IOException("Достигнут лимит задач")
+        val temp = File(root, "tasks.json.${UUID.randomUUID()}.tmp")
+        try {
+            FileOutputStream(temp).use { stream ->
+                stream.write(array.toString(2).toByteArray(Charsets.UTF_8))
+                stream.fd.sync()
+            }
+            try {
+                java.nio.file.Files.move(temp.toPath(), ledger.toPath(),
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                java.nio.file.Files.move(temp.toPath(), ledger.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            }
+        } finally {
+            if (temp.exists()) temp.delete()
         }
     }
 
     private fun decode(o: JSONObject): StudioTask {
-        val deps = o.optJSONArray("dependencies") ?: JSONArray()
-        return StudioTask(
-            o.getString("id"), o.getString("projectId"), o.getString("prompt"),
-            o.optString("roleId", "lead"),
-            runCatching { StudioTaskState.valueOf(o.optString("state", "QUEUED")) }.getOrDefault(StudioTaskState.FAILED),
-            (0 until deps.length()).map { deps.getString(it) },
-            o.optInt("attempts"), o.optLong("createdAt"), o.optLong("updatedAt"),
-            o.optString("result").takeIf { it.isNotBlank() },
-            o.optString("error").takeIf { it.isNotBlank() }
-        )
+        val id = o.getString("id")
+        val projectId = o.getString("projectId")
+        val prompt = o.getString("prompt")
+        val roleId = o.getString("roleId")
+        val state = try { StudioTaskState.valueOf(o.getString("state")) } catch (error: Exception) {
+            throw IOException("Неизвестное состояние задачи $id; исходный файл сохранён", error)
+        }
+        val deps = o.getJSONArray("dependencies")
+        val dependencies = (0 until deps.length()).map { deps.getString(it) }
+        val attempts = o.getInt("attempts")
+        val createdAt = o.getLong("createdAt")
+        val updatedAt = o.getLong("updatedAt")
+        if (id.isBlank() || projectId.isBlank() || prompt.isBlank() || roleId.isBlank() ||
+            attempts !in 0..maxAttempts || createdAt < 0L || updatedAt < createdAt ||
+            dependencies.any { it.isBlank() } || dependencies.distinct().size != dependencies.size) {
+            throw IOException("Повреждена запись задачи $id; исходный файл сохранён")
+        }
+        return StudioTask(id, projectId, prompt, roleId, state, dependencies, attempts,
+            createdAt, updatedAt, o.optString("result").takeIf { it.isNotBlank() },
+            o.optString("error").takeIf { it.isNotBlank() })
     }
 
     private fun encode(t: StudioTask) = JSONObject()
@@ -81,8 +122,12 @@ class StudioTaskOrchestrator(context: Context) {
     @Synchronized
     fun tasks(projectId: String? = null): List<StudioTask> {
         val snapshot = read()
-        return (0 until snapshot.length()).mapNotNull { i ->
-            runCatching { decode(snapshot.getJSONObject(i)) }.getOrNull()
+        return (0 until snapshot.length()).map { i ->
+            val item = snapshot.optJSONObject(i)
+                ?: throw IOException("Повреждена запись №${i + 1} в очереди; исходный файл сохранён")
+            decode(item)
+        }.also { all ->
+            if (all.map { it.id }.distinct().size != all.size) throw IOException("В очереди обнаружены повторяющиеся ID задач; исходный файл сохранён")
         }.filter { projectId == null || it.projectId == projectId }
             .sortedBy { it.createdAt }
     }
@@ -97,7 +142,7 @@ class StudioTaskOrchestrator(context: Context) {
         val array = read()
         var recovered = 0
         for (index in 0 until array.length()) {
-            val item = runCatching { decode(array.getJSONObject(index)) }.getOrNull() ?: continue
+            val item = decode(array.getJSONObject(index))
             if (item.state != StudioTaskState.RUNNING || (projectId != null && item.projectId != projectId)) continue
             val updated = item.copy(
                 state = StudioTaskState.QUEUED,
@@ -232,8 +277,15 @@ class StudioTaskOrchestrator(context: Context) {
 
     @Synchronized
     private fun record(type: String, taskId: String, detail: String) {
-        events.appendText(JSONObject().put("at", System.currentTimeMillis())
-            .put("type", type).put("taskId", taskId).put("detail", detail).toString() + "\n")
+        try {
+            FileOutputStream(events, true).use { stream ->
+                stream.write((JSONObject().put("at", System.currentTimeMillis())
+                    .put("type", type).put("taskId", taskId).put("detail", detail).toString() + "\n").toByteArray(Charsets.UTF_8))
+                stream.fd.sync()
+            }
+        } catch (error: Exception) {
+            throw IOException("Состояние задачи сохранено, но не удалось записать журнал событий", error)
+        }
     }
 
     fun eventLog(): File = events
