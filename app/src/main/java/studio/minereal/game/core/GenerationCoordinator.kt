@@ -22,9 +22,9 @@ data class GenerationStatus(
 )
 
 /**
- * Coordinates one model context and one active generation. This is deliberately
- * single-flight: multiple concurrent native generations can corrupt or exhaust
- * a small mobile model context.
+ * Coordinates one model context and one active generation. The same mutex protects
+ * model load/unload and generation, so native state cannot be replaced while tokens
+ * are being produced and two collectors cannot enter the native context together.
  */
 class GenerationCoordinator(
     private val catalog: ModelCatalog,
@@ -59,31 +59,35 @@ class GenerationCoordinator(
     }
 
     fun stream(sessionId: String, prompt: String, maxTokens: Int = 512): Flow<String> = flow {
-        activeJob = coroutineContext[Job]
-        require(prompt.isNotBlank()) { "Пустой запрос" }
-        require(maxTokens in 1..4096) { "Недопустимый лимит токенов" }
-        require(runtime.isLoaded && loadedPath != null) { "Сначала загрузите локальную модель" }
-        conversations.append(sessionId, "user", prompt)
-        mutableStatus.value = GenerationStatus(GenerationPhase.GENERATING, "Модель генерирует ответ")
-        val history = conversations.messages(sessionId).takeLast(48)
-        val answer = StringBuilder()
-        try {
-            runtime.generate(history, maxTokens).collect { delta ->
-                if (delta.isNotEmpty()) {
-                    answer.append(delta)
-                    emit(delta)
+        mutex.withLock {
+            // Set this only after acquiring the lock: a queued collector must never
+            // replace the cancellation handle of the generation currently in flight.
+            activeJob = coroutineContext[Job]
+            require(prompt.isNotBlank()) { "Пустой запрос" }
+            require(maxTokens in 1..4096) { "Недопустимый лимит токенов" }
+            require(runtime.isLoaded && loadedPath != null) { "Сначала загрузите локальную модель" }
+            conversations.append(sessionId, "user", prompt)
+            mutableStatus.value = GenerationStatus(GenerationPhase.GENERATING, "Модель генерирует ответ")
+            val history = conversations.messages(sessionId).takeLast(48)
+            val answer = StringBuilder()
+            try {
+                runtime.generate(history, maxTokens).collect { delta ->
+                    if (delta.isNotEmpty()) {
+                        answer.append(delta)
+                        emit(delta)
+                    }
                 }
+                if (answer.isNotEmpty()) conversations.append(sessionId, "assistant", answer.toString())
+                mutableStatus.value = GenerationStatus(GenerationPhase.COMPLETED, "Ответ сохранён")
+            } catch (cancelled: CancellationException) {
+                mutableStatus.value = GenerationStatus(GenerationPhase.CANCELLED, "Генерация остановлена")
+                throw cancelled
+            } catch (error: Throwable) {
+                mutableStatus.value = GenerationStatus(GenerationPhase.FAILED, error = error.message ?: "Ошибка генерации")
+                throw error
+            } finally {
+                activeJob = null
             }
-            if (answer.isNotEmpty()) conversations.append(sessionId, "assistant", answer.toString())
-            mutableStatus.value = GenerationStatus(GenerationPhase.COMPLETED, "Ответ сохранён")
-        } catch (cancelled: CancellationException) {
-            mutableStatus.value = GenerationStatus(GenerationPhase.CANCELLED, "Генерация остановлена")
-            throw cancelled
-        } catch (error: Throwable) {
-            mutableStatus.value = GenerationStatus(GenerationPhase.FAILED, error = error.message ?: "Ошибка генерации")
-            throw error
-        } finally {
-            activeJob = null
         }
     }.catch { error ->
         if (error !is CancellationException) mutableStatus.value =
@@ -97,10 +101,14 @@ class GenerationCoordinator(
         mutableStatus.value = GenerationStatus(GenerationPhase.CANCELLED, "Запрошена остановка")
     }
 
-    suspend fun unload() = mutex.withLock {
+    suspend fun unload() {
+        // Cancellation must happen before waiting for the mutex; otherwise unload
+        // would wait forever for a long generation that it was supposed to stop.
         cancel()
-        runtime.unload()
-        loadedPath = null
-        mutableStatus.value = GenerationStatus(GenerationPhase.IDLE, "Модель выгружена")
+        mutex.withLock {
+            runtime.unload()
+            loadedPath = null
+            mutableStatus.value = GenerationStatus(GenerationPhase.IDLE, "Модель выгружена")
+        }
     }
 }
