@@ -48,6 +48,9 @@ class ProjectMemoryStore(private val root: File) {
         require(cleanTitle.length <= 100) { "Название заметки слишком длинное" }
         require(cleanContent.length <= 6000) { "Заметка превышает лимит 6000 символов" }
         val file = fileFor(scope, projectId)
+        // Never interpret a damaged file as an empty memory store during a write:
+        // that would silently replace the user's remaining recoverable data.
+        if (file.isFile) JSONArray(file.readText())
         val current = list(scope, projectId)
         require(current.size < 100) { "Достигнут лимит в 100 заметок для этого раздела" }
         val now = System.currentTimeMillis()
@@ -123,10 +126,25 @@ class ProjectMemoryStore(private val root: File) {
     private fun write(file: File, array: JSONArray) {
         file.parentFile?.mkdirs()
         val temp = File(file.parentFile, file.name + ".tmp")
-        temp.writeText(array.toString(2))
-        if (!temp.renameTo(file)) {
-            file.writeText(temp.readText())
-            temp.delete()
+        try {
+            java.io.FileOutputStream(temp).use { stream ->
+                stream.write(array.toString(2).toByteArray(Charsets.UTF_8))
+                stream.fd.sync()
+            }
+            try {
+                java.nio.file.Files.move(
+                    temp.toPath(), file.toPath(),
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                )
+            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                java.nio.file.Files.move(
+                    temp.toPath(), file.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                )
+            }
+        } finally {
+            if (temp.exists()) temp.delete()
         }
     }
 }
