@@ -20,10 +20,10 @@ class LocalTaskExecutionService(
         require(maxTasks in 1..12)
         var completed = 0
         var failed = 0
-        repeat(maxTasks) {
+        for (iteration in 0 until maxTasks) {
             val task = orchestrator.residentAgents.asSequence()
                 .mapNotNull { slot -> orchestrator.claimNext(projectId, slot.roleId) }
-                .firstOrNull() ?: return@repeat
+                .firstOrNull() ?: break
             try {
                 val chat = conversations.createSession("Задача ${task.id.take(8)} · ${task.roleId}")
                 val role = orchestrator.residentAgents.first { it.roleId == task.roleId }
