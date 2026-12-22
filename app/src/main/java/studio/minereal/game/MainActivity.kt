@@ -419,16 +419,35 @@ private fun MineRealApp() {
                                 notice = "Ответ локальной модели сохранён"
                                 if (uiEvolution.shouldRunAutomatic()) {
                                     uiEvolution.markAutomaticAttempt()
+                                    var themeUpdated = false
+                                    var layoutUpdated = false
                                     try {
                                         val internalChat = chats.createSession("Внутреннее: UI evolution")
-                                        val proposal = StringBuilder()
-                                        generationCoordinator.stream(internalChat.id, uiEvolution.modelPrompt(), 420).collect { proposal.append(it) }
-                                        uiTheme = uiEvolution.applyModelProposal(proposal.toString())
-                                        notice = "ИИ самостоятельно обновил дизайн: ${uiTheme.name}"
+                                        val themeProposal = StringBuilder()
+                                        generationCoordinator.stream(internalChat.id, uiEvolution.modelPrompt(), 420).collect { themeProposal.append(it) }
+                                        uiTheme = uiEvolution.applyModelProposal(themeProposal.toString())
+                                        themeUpdated = true
                                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                         throw cancelled
                                     } catch (_: Throwable) {
-                                        notice = "Ответ готов; автоматическое обновление дизайна пока не удалось"
+                                        // A failed theme proposal must not prevent a layout proposal.
+                                    }
+                                    try {
+                                        val layoutChat = chats.createSession("Внутреннее: UI layout evolution")
+                                        val layoutProposal = StringBuilder()
+                                        generationCoordinator.stream(layoutChat.id, uiLayoutEvolution.modelPrompt(), 180).collect { layoutProposal.append(it) }
+                                        uiLayout = uiLayoutEvolution.applyModelProposal(layoutProposal.toString())
+                                        layoutUpdated = true
+                                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Throwable) {
+                                        // Keep the last valid layout when the model returns an invalid proposal.
+                                    }
+                                    notice = when {
+                                        themeUpdated && layoutUpdated -> "ИИ обновил тему «${uiTheme.name}» и компоновку «${uiLayout.name}»"
+                                        themeUpdated -> "ИИ обновил тему «${uiTheme.name}»; компоновка оставлена без изменений"
+                                        layoutUpdated -> "ИИ обновил компоновку «${uiLayout.name}»; тема оставлена без изменений"
+                                        else -> "Ответ готов; дизайн остался прежним — предложения не прошли проверку"
                                     }
                                 }
                                 revision++
@@ -494,7 +513,7 @@ private fun MineRealApp() {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(Modifier.weight(1f)) {
                             Text("Автоматически улучшать интерфейс", color = Color.White)
-                            Text("Не чаще одного раза в 12 часов после обычного ответа ИИ", color = Color.Gray, fontSize = 11.sp)
+                            Text("Тема и компоновка · не чаще раза в 12 часов после обычного ответа ИИ", color = Color.Gray, fontSize = 11.sp)
                         }
                         Switch(checked = automaticUiEvolution, onCheckedChange = { enabled ->
                             runCatching { uiEvolution.setAutomaticEnabled(enabled) }
@@ -509,7 +528,7 @@ private fun MineRealApp() {
                     }, enabled = runCatching { uiEvolution.history().isNotEmpty() }.getOrDefault(false), modifier = Modifier.fillMaxWidth()) {
                         Text("Вернуть предыдущий дизайн")
                     }
-                    Text("ИИ меняет только безопасные параметры темы. Он не переписывает сам себя, не меняет логику экранов и не запускает сгенерированный код.", color = Color(0xFFFFC58A), fontSize = 11.sp)
+                    Text("ИИ постепенно меняет цвета и компоновку только через проверенные параметры. Он не переписывает экраны, логику приложения и не запускает сгенерированный код.", color = Color(0xFFFFC58A), fontSize = 11.sp)
                     Divider(color = Color(0xFF40364F))
                     SectionTitle("ЭВОЛЮЦИЯ КОМПОНОВКИ")
                     InfoCard("Профиль: ${uiLayout.name}", "Плотность: ${uiLayout.density}; заголовок: ${uiLayout.header}; форма карточек: ${uiLayout.cardShape}. Используются только заранее проверенные пресеты.")
@@ -543,7 +562,7 @@ private fun MineRealApp() {
                     }, enabled = runCatching { uiLayoutEvolution.history().isNotEmpty() }.getOrDefault(false), modifier = Modifier.fillMaxWidth()) {
                         Text("Откатить компоновку")
                     }
-                    Text("Модель выбирает только плотность, стиль заголовка и форму карточек. Произвольный Compose-код не генерируется и не выполняется.", color = Color(0xFFFFC58A), fontSize = 11.sp)
+                    Text("Автоматическая и ручная эволюция используют только плотность, стиль заголовка и форму карточек. Произвольный Compose-код не генерируется и не выполняется.", color = Color(0xFFFFC58A), fontSize = 11.sp)
                 }
                 }
                 if (selectedTab == "settings") {
