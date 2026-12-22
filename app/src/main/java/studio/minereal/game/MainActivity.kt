@@ -49,6 +49,7 @@ private fun MineRealApp() {
     val chats = remember { ConversationStore(context) }
     val memoryStore = remember { ProjectMemoryStore(context) }
     val uiEvolution = remember { UiEvolutionEngine(context) }
+    val uiLayoutEvolution = remember { UiLayoutEvolutionEngine(context) }
     val config = remember { RuntimeConfig(context) }
     val modelCatalog = remember { ModelCatalog(context) }
     val modelRuntime = remember { LlamaCppModelRuntime(context) }
@@ -73,6 +74,7 @@ private fun MineRealApp() {
     var selectedProjectId by remember { mutableStateOf("") }
     var selectedChatId by remember { mutableStateOf("") }
     var uiTheme by remember { mutableStateOf(uiEvolution.current()) }
+    var uiLayout by remember { mutableStateOf(uiLayoutEvolution.current()) }
     var automaticUiEvolution by remember { mutableStateOf(uiEvolution.isAutomaticEnabled()) }
     var memoryForProject by remember { mutableStateOf(false) }
     var memoryTitle by remember { mutableStateOf("") }
@@ -124,10 +126,10 @@ private fun MineRealApp() {
 
     MaterialTheme(colorScheme = darkColorScheme(primary = themeColor(uiTheme.primary), secondary = themeColor(uiTheme.accent), background = themeColor(uiTheme.background), surface = themeColor(uiTheme.surface))) {
         Surface(Modifier.fillMaxSize(), color = themeColor(uiTheme.background)) {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(uiLayout.contentPaddingDp.dp), verticalArrangement = Arrangement.spacedBy(uiLayout.sectionGapDp.dp)) {
                 item {
-                    Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(themeColor(uiTheme.gradientStart), themeColor(uiTheme.gradientEnd))), RoundedCornerShape(24.dp)).padding(20.dp)) {
-                        Text("MineReal-Game", fontSize = 27.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(themeColor(uiTheme.gradientStart), themeColor(uiTheme.gradientEnd))), RoundedCornerShape(uiLayout.cardRadiusDp.dp)).padding(if (uiLayout.header == UiLayoutProfile.Header.HERO) 20.dp else 13.dp)) {
+                        Text("MineReal-Game", fontSize = if (uiLayout.header == UiLayoutProfile.Header.HERO) 27.sp else 21.sp, fontWeight = FontWeight.Bold, color = Color.White)
                         Text("MineReal_Studio · Local AI Development Studio", color = Color(0xFFD4C8EB), fontSize = 12.sp)
                         Spacer(Modifier.height(14.dp))
                         Text("Рабочая среда разработчика", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
@@ -490,6 +492,39 @@ private fun MineRealApp() {
                         Text("Вернуть предыдущий дизайн")
                     }
                     Text("ИИ меняет только безопасные параметры темы. Он не переписывает сам себя, не меняет логику экранов и не запускает сгенерированный код.", color = Color(0xFFFFC58A), fontSize = 11.sp)
+                    Divider(color = Color(0xFF40364F))
+                    SectionTitle("ЭВОЛЮЦИЯ КОМПОНОВКИ")
+                    InfoCard("Профиль: ${uiLayout.name}", "Плотность: ${uiLayout.density}; заголовок: ${uiLayout.header}; форма карточек: ${uiLayout.cardShape}. Используются только заранее проверенные пресеты.")
+                    Button(onClick = {
+                        if (!config.selectedModelIsValid(modelCatalog)) {
+                            notice = "Сначала импортируй и выбери GGUF-модель"
+                        } else if (!generationBusy) {
+                            generationBusy = true
+                            scope.launch {
+                                try {
+                                    if (!generationCoordinator.isLoaded(config.selectedModelPath)) {
+                                        generationCoordinator.loadSelected(config.selectedModelPath).getOrThrow()
+                                    }
+                                    val session = chats.createSession("Внутреннее: UI layout evolution")
+                                    val output = StringBuilder()
+                                    generationCoordinator.stream(session.id, uiLayoutEvolution.modelPrompt(), 180).collect { output.append(it) }
+                                    uiLayout = uiLayoutEvolution.applyModelProposal(output.toString())
+                                    notice = "Компоновка обновлена: ${uiLayout.name}"
+                                } catch (error: Throwable) {
+                                    notice = error.message ?: "Не удалось обновить компоновку"
+                                } finally { generationBusy = false }
+                            }
+                        }
+                    }, enabled = !generationBusy, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (generationBusy) "Модель работает…" else "Попросить ИИ изменить компоновку")
+                    }
+                    OutlinedButton(onClick = {
+                        uiLayout = uiLayoutEvolution.restorePrevious() ?: uiLayout
+                        notice = "Предыдущая компоновка восстановлена"
+                    }, enabled = uiLayoutEvolution.history().isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+                        Text("Откатить компоновку")
+                    }
+                    Text("Модель выбирает только плотность, стиль заголовка и форму карточек. Произвольный Compose-код не генерируется и не выполняется.", color = Color(0xFFFFC58A), fontSize = 11.sp)
                 }
                 }
                 if (selectedTab == "settings") {
