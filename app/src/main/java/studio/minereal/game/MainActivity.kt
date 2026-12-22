@@ -50,6 +50,7 @@ private fun MineRealApp() {
     val modelRuntime = remember { LlamaCppModelRuntime(context) }
     val generationCoordinator = remember { GenerationCoordinator(modelCatalog, chats, modelRuntime) }
     val taskExecution = remember { LocalTaskExecutionService(orchestrator, chats, generationCoordinator, workspaceTools, backupStore) }
+    var selectedTab by remember { mutableStateOf("chat") }
     var generationBusy by remember { mutableStateOf(false) }
     var generatedDraft by remember { mutableStateOf("") }
     var revision by remember { mutableIntStateOf(0) }
@@ -121,6 +122,17 @@ private fun MineRealApp() {
                     }
                 }
                 item {
+                    Row(Modifier.fillMaxWidth().background(Color(0xFF171522), RoundedCornerShape(16.dp)).padding(5.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf("chat" to "Чат", "video" to "Видео", "device" to "Нагрузка", "studio" to "Студия", "settings" to "Ещё").forEach { (key, label) ->
+                            val active = selectedTab == key
+                            TextButton(onClick = { selectedTab = key }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 3.dp, vertical = 8.dp)) {
+                                Text(label, color = if (active) Color(0xFFFFA45C) else Color(0xFFBDB4CA), fontSize = 11.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
+                            }
+                        }
+                    }
+                }
+                if (selectedTab == "device") {
+                item {
                     SectionTitle("МОНИТОРИНГ УСТРОЙСТВА · ОБНОВЛЕНИЕ 5 СЕК")
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         MetricCard("ОЗУ всего", "${snapshot.totalRamMb / 1024} ГБ", Modifier.weight(1f))
@@ -133,6 +145,8 @@ private fun MineRealApp() {
                     InfoCard("Адаптивный режим: ${decision.mode}", "${decision.reason}. Параллельных агентов: ${decision.maxConcurrentAgents}; лимит ответа: ${decision.generationTokenLimit} токенов.")
                     Text("Мониторинг только читает телеметрию. Бюджет ОЗУ и FPS — целевые настройки, а не резервирование или гарантия.", color = Color.Gray, fontSize = 11.sp)
                 }
+                }
+                if (selectedTab == "studio") {
                 item {
                     SectionTitle("ПРОЕКТЫ И АРХИВЫ")
                     OutlinedTextField(projectName, { projectName = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Название проекта") })
@@ -152,6 +166,8 @@ private fun MineRealApp() {
                         }
                     }
                 }
+                }
+                if (selectedTab == "studio") {
                 item {
                     SectionTitle("ФАЙЛЫ ПРОЕКТА")
                     if (selectedProjectId.isNotBlank()) {
@@ -239,6 +255,8 @@ private fun MineRealApp() {
                         Text("Редактор работает только внутри приватной папки выбранного проекта. Лимит записи — 256 КБ за файл.", color = Color.Gray, fontSize = 11.sp)
                     } else InfoCard("Сначала выбери проект", "Файловая среда привязана к выбранному проекту.")
                 }
+                }
+                if (selectedTab == "studio") {
                 item {
                     SectionTitle("ЗАДАЧИ И АГЕНТЫ ПРОЕКТА")
                     OutlinedTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), minLines = 3, label = { Text("Задача для ИИ-разработчика") }, placeholder = { Text("Опиши приложение, игру или бота...") })
@@ -286,6 +304,18 @@ private fun MineRealApp() {
                     }
                     Text("При повторной попытке ошибка передаётся инженерному агенту вместе с исходной задачей. Повтор ограничен тремя попытками. Роли используют одну локальную модель последовательно; код автоматически не запускается, сборка проектов пока не подключена.", color = Color(0xFFFFC58A), fontSize = 11.sp)
                 }
+                }
+
+                if (selectedTab == "video") {
+                    item {
+                        SectionTitle("ГЕНЕРАЦИЯ ВИДЕО")
+                        InfoCard("Отдельная модель для видео", "Для генерации видео нужна специализированная видеомодель и отдельный runtime. Текущий движок llama.cpp загружает текстовые GGUF-модели и не умеет создавать видео.")
+                        InfoCard("Качество и устройство", "Качественная генерация видео обычно требует очень больших моделей, значительной видеопамяти и специализированного GPU-стека. На телефоне локальный запуск может быть недоступен или крайне медленным; проверка совместимости будет обязательной.")
+                        InfoCard("Переключение режимов", "Видеорежим будет выгружать текстовую модель перед загрузкой совместимой видеомодели, чтобы не держать обе тяжёлые модели в памяти одновременно. Сейчас видеомодуль ещё не подключён — кнопка генерации не будет имитировать готовый результат.")
+                        Text("Сеть выключена по умолчанию. Облачный видеосервис можно будет подключать только отдельным явным переключателем; локальный режим останется доступен.", color = Color(0xFFFFC58A), fontSize = 11.sp)
+                    }
+                }
+                if (selectedTab == "chat") {
                 item {
                     SectionTitle("ЛОКАЛЬНЫЕ ЧАТЫ")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -328,6 +358,8 @@ private fun MineRealApp() {
                     if (generationBusy) OutlinedButton(onClick = { generationCoordinator.cancel() }, modifier = Modifier.fillMaxWidth()) { Text("Остановить генерацию") }
                     Text("Ответы создаются локально через llama.cpp. Первая загрузка модели может занять время и потребовать значительный объём ОЗУ.", color = Color(0xFFFFC58A), fontSize = 11.sp)
                 }
+                }
+                if (selectedTab == "settings") {
                 item {
                     SectionTitle("ЛОКАЛЬНАЯ МОДЕЛЬ")
                     InfoCard("Импорт GGUF", "Файл копируется в приватное хранилище приложения, вычисляется SHA-256. Импорт не означает, что модель уже может запускаться.")
@@ -367,6 +399,8 @@ private fun MineRealApp() {
                     OutlinedButton(onClick = { scope.launch { generationCoordinator.unload(); notice = "Модель выгружена" } }, enabled = modelRuntime.isLoaded && !generationBusy, modifier = Modifier.fillMaxWidth()) { Text("Выгрузить модель") }
                     Text(if (modelRuntime.isLoaded) "Состояние: модель загружена в память" else "Состояние: модель не загружена", color = Color(0xFFBDB4CA), fontSize = 11.sp)
                 }
+                }
+                if (selectedTab == "settings") {
                 item {
                     SectionTitle("РЕСУРСЫ И СЕТЬ")
                     InfoCard("Бюджет памяти: $memoryBudget ГБ", "Целевое ограничение планировщика. Android может завершить или ограничить процесс.")
@@ -385,6 +419,8 @@ private fun MineRealApp() {
                     }
                     Text("Сетевые инструменты по умолчанию выключены. Переключатель пока сохраняет настройку, но сетевой исполнитель не подключён.", color = Color.Gray, fontSize = 11.sp)
                 }
+                }
+                if (selectedTab == "settings") {
                 item {
                     SectionTitle("АГЕНТЫ И БЕЗОПАСНОСТЬ")
                     InfoCard("Главный разработчик", "Архитектура, планирование, распределение и приёмка.")
@@ -395,35 +431,4 @@ private fun MineRealApp() {
                     InfoCard("Состояние", notice)
                     Text("Версия 0.4.0 · Локальные агенты, проекты, редактор файлов и модели", color = Color.Gray, fontSize = 11.sp, modifier = Modifier.padding(vertical = 12.dp))
                 }
-            }
-        }
-    }
-}
-
-private fun thermalLabel(status: Int): String = when (status) {
-    0 -> "Норма"
-    1 -> "Незначительный"
-    2 -> "Умеренный"
-    3 -> "Сильный"
-    4 -> "Критический"
-    5 -> "Аварийный"
-    6 -> "Выключение"
-    else -> "Нет данных"
-}
-
-@Composable private fun SectionTitle(text: String) {
-    Text(text, color = Color(0xFFB69CFF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-}
-@Composable private fun MetricCard(title: String, value: String, modifier: Modifier = Modifier) {
-    Column(modifier.background(Color(0xFF171522), RoundedCornerShape(16.dp)).padding(14.dp)) {
-        Text(title, color = Color.Gray, fontSize = 11.sp)
-        Spacer(Modifier.height(5.dp))
-        Text(value, color = Color.White, fontWeight = FontWeight.SemiBold)
-    }
-}
-@Composable private fun InfoCard(title: String, description: String) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(Color(0xFF171522), RoundedCornerShape(14.dp)).padding(14.dp)) {
-        Text(title, color = Color.White, fontWeight = FontWeight.SemiBold)
-        Text(description, color = Color.LightGray, fontSize = 12.sp)
-    }
-}
+                }
