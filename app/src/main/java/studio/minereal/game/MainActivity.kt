@@ -28,6 +28,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.collect
 import studio.minereal.game.core.*
 
+private val LocalCardRadius = staticCompositionLocalOf { 16.dp }
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -125,6 +127,7 @@ private fun MineRealApp() {
     }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = themeColor(uiTheme.primary), secondary = themeColor(uiTheme.accent), background = themeColor(uiTheme.background), surface = themeColor(uiTheme.surface))) {
+        CompositionLocalProvider(LocalCardRadius provides uiLayout.cardRadiusDp.dp) {
         Surface(Modifier.fillMaxSize(), color = themeColor(uiTheme.background)) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(uiLayout.contentPaddingDp.dp), verticalArrangement = Arrangement.spacedBy(uiLayout.sectionGapDp.dp)) {
                 item {
@@ -605,6 +608,7 @@ private fun MineRealApp() {
 
             }
         }
+        }
     }
 }
 
@@ -625,14 +629,14 @@ private fun themeColor(hex: String): Color = Color(android.graphics.Color.parseC
     Text(text, color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
 }
 @Composable private fun MetricCard(title: String, value: String, modifier: Modifier = Modifier) {
-    Column(modifier.background(Color(0xFF171522), RoundedCornerShape(16.dp)).padding(14.dp)) {
+    Column(modifier.background(Color(0xFF171522), RoundedCornerShape(LocalCardRadius.current)).padding(14.dp)) {
         Text(title, color = Color.Gray, fontSize = 11.sp)
         Spacer(Modifier.height(5.dp))
         Text(value, color = Color.White, fontWeight = FontWeight.SemiBold)
     }
 }
 @Composable private fun InfoCard(title: String, description: String) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp)).padding(14.dp)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(LocalCardRadius.current)).padding(14.dp)) {
         Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
         Text(description, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f), fontSize = 12.sp)
     }
