@@ -212,6 +212,7 @@ private fun MineRealApp() {
                                     }
                                     val result = taskExecution.runBatch(selectedProjectId, 6)
                                     notice = "Готово: ${result.completed}; ошибок: ${result.failed}; осталось: ${result.remaining}"
+                                    workspaceEntries = withContext(Dispatchers.IO) { workspaceTools.list(selectedProjectId) }
                                     revision++
                                 } catch (error: Throwable) {
                                     notice = error.message ?: "Ошибка выполнения очереди"
@@ -333,7 +334,7 @@ private fun MineRealApp() {
                     InfoCard("Приватная песочница", workspace.workspacePath())
                     InfoCard("Безопасность", "Проекты находятся в приватной папке приложения. Недоверенный код не запускается; root-доступ и доступ ко всем файлам телефона не запрашиваются.")
                     InfoCard("Состояние", notice)
-                    Text("Версия 0.3.0 · Проекты, архивы, чаты, каталог моделей и настройки", color = Color.Gray, fontSize = 11.sp, modifier = Modifier.padding(vertical = 12.dp))
+                    Text("Версия 0.4.0 · Локальные агенты, проекты, редактор файлов и модели", color = Color.Gray, fontSize = 11.sp, modifier = Modifier.padding(vertical = 12.dp))
                 }
             }
         }
