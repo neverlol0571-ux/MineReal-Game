@@ -136,16 +136,19 @@ class ProjectFileBackupStore(context: Context, private val workspace: ProjectWor
             requested.forEachIndexed { index, entry ->
                 attempted += index
                 val result = if (entry.existed) workspace.write(projectId, entry.path, entry.content)
-                    else workspace.delete(projectId, entry.path)
+                    else if (workspace.exists(projectId, entry.path)) workspace.delete(projectId, entry.path)
+                    else WorkspaceOperationResult(true, "Файл и так отсутствует")
                 if (!result.success) error("${entry.path}: ${result.message}")
             }
         } catch (failure: Exception) {
             val rollbackFailures = mutableListOf<String>()
             attempted.asReversed().forEach { index ->
                 val before = current[index]
-                val result = if (before.existed) workspace.write(projectId, before.path, before.content)
+                val result = runCatching {
+                    if (before.existed) workspace.write(projectId, before.path, before.content)
                     else if (workspace.exists(projectId, before.path)) workspace.delete(projectId, before.path)
                     else WorkspaceOperationResult(true, "Файл и так отсутствует")
+                }.getOrElse { WorkspaceOperationResult(false, it.message ?: "Ошибка обратного отката") }
                 if (!result.success) rollbackFailures += "${before.path}: ${result.message}"
             }
             val detail = if (rollbackFailures.isEmpty()) "Исходное состояние восстановлено."
