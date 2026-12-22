@@ -2,6 +2,12 @@ package studio.minereal.game.core
 
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.UUID
 
 data class UiTheme(
     val name: String,
@@ -42,7 +48,7 @@ class UiEvolutionEngine(private val root: File) {
         runCatching { JSONObject(settingsFile.readText()).optBoolean("automatic", true) }.getOrDefault(true)
 
     @Synchronized fun setAutomaticEnabled(enabled: Boolean) {
-        val settings = if (settingsFile.isFile) runCatching { JSONObject(settingsFile.readText()) }.getOrDefault(JSONObject()) else JSONObject()
+        val settings = readSettings()
         settings.put("automatic", enabled)
         writeAtomically(settingsFile, settings.toString())
     }
@@ -50,7 +56,7 @@ class UiEvolutionEngine(private val root: File) {
     /** Automatic redesign runs at most once per 12 hours and only after a normal model turn. */
     @Synchronized fun shouldRunAutomatic(now: Long = System.currentTimeMillis()): Boolean {
         if (!isAutomaticEnabled()) return false
-        val last = runCatching { JSONObject(settingsFile.readText()).optLong("lastAttemptAt", 0L) }.getOrDefault(0L)
+        val last = readSettings().optLong("lastAttemptAt", 0L)
         return now - last >= 12L * 60L * 60L * 1000L
     }
 
@@ -63,12 +69,10 @@ class UiEvolutionEngine(private val root: File) {
 
     @Synchronized fun history(): List<UiTheme> {
         if (!historyFile.isFile) return emptyList()
-        return runCatching {
-            val array = org.json.JSONArray(historyFile.readText())
-            (0 until array.length()).mapNotNull { index ->
-                runCatching { decode(array.getJSONObject(index)) }.getOrNull()
-            }.sortedByDescending { it.createdAt }
-        }.getOrDefault(emptyList())
+        val array = org.json.JSONArray(historyFile.readText())
+        return (0 until array.length()).map { index ->
+            decode(array.getJSONObject(index))
+        }.sortedByDescending { it.createdAt }
     }
 
     fun modelPrompt(): String {
@@ -130,8 +134,23 @@ class UiEvolutionEngine(private val root: File) {
             require(Regex("^#[0-9A-F]{6}$").matches(it)) { "Некорректный цвет: $key" }
         }
 
-    private fun readTheme(file: File): UiTheme? =
-        if (!file.isFile) null else runCatching { decode(JSONObject(file.readText())) }.getOrNull()
+    private fun readTheme(file: File): UiTheme? {
+        if (!file.isFile) return null
+        return try {
+            decode(JSONObject(file.readText()))
+        } catch (error: Exception) {
+            throw IOException("Файл темы повреждён; исходные данные сохранены: ${file.absolutePath}", error)
+        }
+    }
+
+    private fun readSettings(): JSONObject {
+        if (!settingsFile.isFile) return JSONObject()
+        return try {
+            JSONObject(settingsFile.readText())
+        } catch (error: Exception) {
+            throw IOException("Настройки автообновления темы повреждены; исходный файл сохранён: ${settingsFile.absolutePath}", error)
+        }
+    }
 
     private fun decode(json: JSONObject) = UiTheme(
         name = json.getString("name"), background = json.getString("background"),
@@ -152,9 +171,20 @@ class UiEvolutionEngine(private val root: File) {
 
     private fun writeAtomically(file: File, value: String) {
         root.mkdirs()
-        val temp = File(root, file.name + ".tmp")
-        temp.writeText(value)
-        if (!temp.renameTo(file)) { file.writeText(temp.readText()); temp.delete() }
+        val temp = File(root, ".${file.name}.${UUID.randomUUID()}.tmp")
+        try {
+            FileOutputStream(temp).use { stream ->
+                stream.write(value.toByteArray(Charsets.UTF_8))
+                stream.fd.sync()
+            }
+            try {
+                Files.move(temp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (unsupported: AtomicMoveNotSupportedException) {
+                Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        } finally {
+            if (temp.exists()) temp.delete()
+        }
     }
 
     private fun contrast(first: String, second: String): Double {
