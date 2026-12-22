@@ -11,6 +11,10 @@ class ProjectFileBackupStore(context: Context, private val workspace: ProjectWor
     private val root = File(context.filesDir, "minereal_workspace/rollback").apply { mkdirs() }
     data class Backup(val id: String, val projectId: String, val fileCount: Int, val createdAt: Long)
 
+    companion object {
+        private const val MAX_BACKUPS_PER_PROJECT = 40
+    }
+
     @Synchronized fun create(projectId: String, paths: List<String>): Backup {
         require(paths.size in 1..12) { "Некорректное количество файлов для резервирования" }
         val unique = paths.distinct()
@@ -28,6 +32,12 @@ class ProjectFileBackupStore(context: Context, private val workspace: ProjectWor
         val temp = File(folder, "$id.tmp")
         temp.writeText(JSONObject().put("id", id).put("projectId", projectId).put("createdAt", backup.createdAt).put("entries", entries).toString(), Charsets.UTF_8)
         check(temp.renameTo(target)) { "Не удалось сохранить резервную копию" }
+
+        // Retain the newest snapshots only after the new snapshot is safely committed.
+        // A failed prune never invalidates the just-created backup.
+        list(projectId).drop(MAX_BACKUPS_PER_PROJECT).forEach { old ->
+            runCatching { File(folder, "${old.id}.json").delete() }
+        }
         return backup
     }
 
