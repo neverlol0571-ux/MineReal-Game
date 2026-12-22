@@ -224,7 +224,7 @@ private fun MineRealApp() {
                     tasks.take(12).forEach { task ->
                         InfoCard("${task.roleId} · ${task.state.name} · попыток ${task.attempts}", task.result ?: task.error ?: task.prompt)
                     }
-                    Text("Роли используют одну локальную модель последовательно. Результаты сохраняются в журнал задач; автоматическое изменение файлов и сборка проектов пока не подключены.", color = Color(0xFFFFC58A), fontSize = 11.sp)
+                    Text("Роли используют одну локальную модель последовательно. Агент может создавать и изменять текстовые файлы через ограниченную рабочую область. Код автоматически не запускается, сборка проектов пока не подключена.", color = Color(0xFFFFC58A), fontSize = 11.sp)
                 }
                 item {
                     SectionTitle("ЛОКАЛЬНЫЕ ЧАТЫ")
