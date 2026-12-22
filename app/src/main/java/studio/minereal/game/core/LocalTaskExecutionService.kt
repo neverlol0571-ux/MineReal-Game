@@ -15,7 +15,8 @@ class LocalTaskExecutionService(
     private val conversations: ConversationStore,
     private val generation: GenerationCoordinator,
     private val workspace: ProjectWorkspaceTools,
-    backups: ProjectFileBackupStore
+    backups: ProjectFileBackupStore,
+    private val memory: ProjectMemoryStore
 ) {
     private val fileExecutor = AgentWorkspaceExecutor(workspace, backups)
     suspend fun runBatch(projectId: String, maxTasks: Int = 6): TaskBatchResult {
@@ -39,6 +40,7 @@ class LocalTaskExecutionService(
                     "security" -> "Роль: специалист безопасности. Проверь границы доверия, приватность, разрешения, ввод и безопасные ограничения."
                     else -> "Роль: главный разработчик. Скоординируй решение, сформируй итоговый план и критерии готовности."
                 }
+                val memoryContext = memory.contextForProject(projectId).take(7000)
                 val projectFiles = runCatching { workspace.list(projectId).take(16) }.getOrDefault(emptyList())
                 val fileContext = buildString {
                     appendLine("Доступные файлы проекта:")
@@ -61,6 +63,8 @@ class LocalTaskExecutionService(
                     Не используй абсолютные пути, ../, команды оболочки или инструкции по запуску.
                     Максимум 6 файлов. Не утверждай, что запускал код, собирал APK или проводил тесты.
                     Если файловые изменения не нужны, верни обычный структурированный ответ.
+
+                    $memoryContext
 
                     $fileContext
 
