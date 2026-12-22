@@ -171,7 +171,7 @@ class GenerationCoordinatorTest {
         assertTrue(fixture.coordinator.loadSelected(fixture.model.absolutePath).isSuccess)
 
         val active = async(Dispatchers.Default) {
-            fixture.coordinator.stream(fixture.sessionId, "cancel me").collect { }
+            fixture.coordinator.stream(fixture.sessionId, "first").collect { }
         }
         withTimeout(2_000) { runtime.firstStarted.await() }
         fixture.coordinator.cancel()
