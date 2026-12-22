@@ -15,6 +15,41 @@ data class BuildReadiness(
         warnings.forEach { appendLine("! $it") }
         appendLine("Команды сборки не запускались. Проектные скрипты могут выполнять произвольный код; запускать их можно только после отдельного явного подтверждения и в подходящей изоляции.")
     }.trim()
+    internal fun analyzeEntries(
+        files: List<WorkspaceEntry>,
+        readText: (WorkspaceEntry) -> String?
+    ): BuildReadiness {
+        val paths = files.map { it.path }.toSet()
+        val checks = mutableListOf<String>()
+        val blockers = mutableListOf<String>()
+        val warnings = mutableListOf<String>()
+        val settings = paths.any { it == "settings.gradle" || it == "settings.gradle.kts" }
+        val rootBuild = paths.any { it == "build.gradle" || it == "build.gradle.kts" }
+        val wrapper = "gradlew" in paths || "gradlew.bat" in paths
+        val androidManifest = files.any { it.path.endsWith("/src/main/AndroidManifest.xml") || it.path == "src/main/AndroidManifest.xml" }
+        val gradleFiles = files.filter { it.path.endsWith(".gradle") || it.path.endsWith(".gradle.kts") }.take(30)
+        val gradleText = gradleFiles.mapNotNull { entry -> readText(entry) }
+        val androidPlugin = gradleText.any { it.contains("com.android.application") || it.contains("com.android.library") }
+        val compileSdk = gradleText.any { Regex("compileSdk\\s*(=\\s*)?\\d+").containsMatchIn(it) }
+        val javaOrKotlin = files.any { it.path.endsWith(".kt", true) || it.path.endsWith(".java", true) }
+        val tests = files.any { it.path.contains("/src/test/") || it.path.contains("/src/androidTest/") }
+        if (settings) checks += "Найдены настройки Gradle" else blockers += "Нет settings.gradle(.kts): структура многомодульной сборки не определена."
+        if (rootBuild || gradleFiles.isNotEmpty()) checks += "Найдены Gradle build-файлы" else blockers += "Не найден build.gradle(.kts)."
+        if (wrapper) checks += "Найден Gradle Wrapper" else warnings += "Gradle Wrapper отсутствует; версия Gradle на машине сборки может отличаться."
+        if (androidPlugin) checks += "Обнаружен Android Gradle Plugin" else warnings += "Android Gradle Plugin не обнаружен; возможно, это не Android-проект."
+        if (compileSdk) checks += "Обнаружена настройка compileSdk" else warnings += "Не удалось статически определить compileSdk."
+        if (androidManifest) checks += "Найден AndroidManifest.xml" else warnings += "AndroidManifest.xml не найден; возможно, проект не Android-приложение."
+        if (javaOrKotlin) checks += "Найдены исходники Kotlin/Java" else warnings += "Не найдены исходники Kotlin/Java."
+        if (tests) checks += "Найдены каталоги тестов" else warnings += "Тестовые исходники не найдены."
+        if (truncated) warnings += "Обход ограничен: просмотрено не более 500 файлов и 64 ожидающих каталогов."
+        if (blockers.isEmpty() && androidPlugin && androidManifest) {
+            checks += "Статические признаки Android-проекта достаточны для подготовки debug APK."
+        } else {
+            warnings += "Пока нельзя подтвердить готовность к сборке Android APK."
+        }
+        return BuildReadiness("Предварительная проверка сборки: ${files.size} файлов", "Android debug APK", blockers, warnings, checks)
+    }
+
 }
 
 /**
@@ -44,34 +79,8 @@ class BuildReadinessAnalyzer(private val workspace: ProjectWorkspaceTools) {
             }
         }
         if (pending.isNotEmpty()) truncated = true
-        val paths = files.map { it.path }.toSet()
-        val checks = mutableListOf<String>()
-        val blockers = mutableListOf<String>()
-        val warnings = mutableListOf<String>()
-        val settings = paths.any { it == "settings.gradle" || it == "settings.gradle.kts" }
-        val rootBuild = paths.any { it == "build.gradle" || it == "build.gradle.kts" }
-        val wrapper = "gradlew" in paths || "gradlew.bat" in paths
-        val androidManifest = files.any { it.path.endsWith("/src/main/AndroidManifest.xml") || it.path == "src/main/AndroidManifest.xml" }
-        val gradleFiles = files.filter { it.path.endsWith(".gradle") || it.path.endsWith(".gradle.kts") }.take(30)
-        val gradleText = gradleFiles.mapNotNull { entry -> runCatching { workspace.read(projectId, entry.path) }.getOrNull() }
-        val androidPlugin = gradleText.any { it.contains("com.android.application") || it.contains("com.android.library") }
-        val compileSdk = gradleText.any { Regex("compileSdk\\s*(=\\s*)?\\d+").containsMatchIn(it) }
-        val javaOrKotlin = files.any { it.path.endsWith(".kt", true) || it.path.endsWith(".java", true) }
-        val tests = files.any { it.path.contains("/src/test/") || it.path.contains("/src/androidTest/") }
-        if (settings) checks += "Найдены настройки Gradle" else blockers += "Нет settings.gradle(.kts): структура многомодульной сборки не определена."
-        if (rootBuild || gradleFiles.isNotEmpty()) checks += "Найдены Gradle build-файлы" else blockers += "Не найден build.gradle(.kts)."
-        if (wrapper) checks += "Найден Gradle Wrapper" else warnings += "Gradle Wrapper отсутствует; версия Gradle на машине сборки может отличаться."
-        if (androidPlugin) checks += "Обнаружен Android Gradle Plugin" else warnings += "Android Gradle Plugin не обнаружен; возможно, это не Android-проект."
-        if (compileSdk) checks += "Обнаружена настройка compileSdk" else warnings += "Не удалось статически определить compileSdk."
-        if (androidManifest) checks += "Найден AndroidManifest.xml" else warnings += "AndroidManifest.xml не найден; возможно, проект не Android-приложение."
-        if (javaOrKotlin) checks += "Найдены исходники Kotlin/Java" else warnings += "Не найдены исходники Kotlin/Java."
-        if (tests) checks += "Найдены каталоги тестов" else warnings += "Тестовые исходники не найдены."
-        if (truncated) warnings += "Обход ограничен: просмотрено не более 500 файлов и 64 ожидающих каталогов."
-        if (blockers.isEmpty() && androidPlugin && androidManifest) {
-            checks += "Статические признаки Android-проекта достаточны для подготовки debug APK."
-        } else {
-            warnings += "Пока нельзя подтвердить готовность к сборке Android APK."
+        return analyzeEntries(files) { entry ->
+            runCatching { workspace.read(projectId, entry.path) }.getOrNull()
         }
-        return BuildReadiness("Предварительная проверка сборки: ${files.size} файлов", "Android debug APK", blockers, warnings, checks)
     }
 }
