@@ -45,10 +45,11 @@ class UiLayoutEvolutionEngineTest {
         assertThrows(IOException::class.java) { engine.current() }
         assertEquals("{broken", currentFile.readText())
 
+        currentFile.delete()
         val historyFile = java.io.File(root, "layout-history.json")
         historyFile.writeText("[{broken]")
         assertThrows(IOException::class.java) { engine.applyModelProposal(proposal()) }
         assertEquals("[{broken]", historyFile.readText())
-        assertEquals("{broken", currentFile.readText())
+        assertFalse(currentFile.exists())
     }
 }
