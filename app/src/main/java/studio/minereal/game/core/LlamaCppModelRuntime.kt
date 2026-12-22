@@ -28,7 +28,7 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
     @Volatile private var nativeMemoryContext: String? = null
 
     override val isLoaded: Boolean
-        get() = runCatching { engine.state.value.isModelLoaded }.getOrDefault(false)
+        get() = modelPath != null && runCatching { engine.state.value.isModelLoaded }.getOrDefault(false)
 
     override suspend fun load(modelPath: String): Result<Unit> = runCatching {
         require(File(modelPath).isFile && File(modelPath).canRead()) {
@@ -89,14 +89,17 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
         nativeMemoryContext = null
     }
 
-    override fun unload() {
-        runCatching {
-            val state = engine.state.value
-            if (state.isModelLoaded || state is InferenceEngine.State.Error) engine.cleanUp()
+    override suspend fun unload() {
+        try {
+            withContext(Dispatchers.IO) {
+                val state = engine.state.value
+                if (state.isModelLoaded || state is InferenceEngine.State.Error) engine.cleanUp()
+            }
+        } finally {
+            nativeHistory = emptyList()
+            nativeMemoryContext = null
+            modelPath = null
         }
-        nativeHistory = emptyList()
-        nativeMemoryContext = null
-        modelPath = null
     }
 
     private fun sameTranscript(left: List<ChatMessage>, right: List<ChatMessage>): Boolean =
