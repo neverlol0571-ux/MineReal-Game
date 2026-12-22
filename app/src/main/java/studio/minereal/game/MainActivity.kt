@@ -281,7 +281,10 @@ private fun MineRealApp() {
                     tasks.take(12).forEach { task ->
                         InfoCard("${task.roleId} · ${task.state.name} · попыток ${task.attempts}", task.result ?: task.error ?: task.prompt)
                     }
-                    Text("Роли используют одну локальную модель последовательно. Агент может создавать и изменять текстовые файлы через ограниченную рабочую область. Код автоматически не запускается, сборка проектов пока не подключена.", color = Color(0xFFFFC58A), fontSize = 11.sp)
+                    tasks.filter { !it.error.isNullOrBlank() }.take(3).forEach { task ->
+                        InfoCard("ДИАГНОСТИКА · ${task.roleId}", task.error ?: "")
+                    }
+                    Text("При повторной попытке ошибка передаётся инженерному агенту вместе с исходной задачей. Повтор ограничен тремя попытками. Роли используют одну локальную модель последовательно; код автоматически не запускается, сборка проектов пока не подключена.", color = Color(0xFFFFC58A), fontSize = 11.sp)
                 }
                 item {
                     SectionTitle("ЛОКАЛЬНЫЕ ЧАТЫ")
