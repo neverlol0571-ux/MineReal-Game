@@ -1,6 +1,7 @@
 package studio.minereal.game.core
 
 import java.nio.file.Files
+import java.io.IOException
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -34,5 +35,20 @@ class UiLayoutEvolutionEngineTest {
         assertEquals(12, UiLayoutProfile.DEFAULT.copy(density = UiLayoutProfile.Density.COMPACT).contentPaddingDp)
         assertEquals(14, UiLayoutProfile.DEFAULT.copy(density = UiLayoutProfile.Density.COMFORTABLE).sectionGapDp)
         assertEquals(8, UiLayoutProfile.DEFAULT.copy(cardShape = UiLayoutProfile.CardShape.SQUARE).cardRadiusDp)
+    }
+
+    @Test fun damagedCurrentProfileAndHistoryAreNeverSilentlyReplaced() {
+        val root = Files.createTempDirectory("ui-layout-damaged").toFile()
+        val engine = UiLayoutEvolutionEngine(root)
+        val currentFile = java.io.File(root, "layout-profile.json")
+        currentFile.writeText("{broken")
+        assertThrows(IOException::class.java) { engine.current() }
+        assertEquals("{broken", currentFile.readText())
+
+        val historyFile = java.io.File(root, "layout-history.json")
+        historyFile.writeText("[{broken]")
+        assertThrows(IOException::class.java) { engine.applyModelProposal(proposal()) }
+        assertEquals("[{broken]", historyFile.readText())
+        assertEquals("{broken", currentFile.readText())
     }
 }
