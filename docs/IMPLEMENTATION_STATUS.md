@@ -11,6 +11,7 @@
 - Lead + four resident agent role definitions and two temporary role slots.
 - Project-scoped workspace file tools for bounded listing, UTF-8 text reads and writes; relative-path validation, canonical-root checks, symlink rejection, extension allowlist and per-operation size limits.
 - Compose project file browser/editor for listing the project root, opening supported text files and saving bounded edits into app-private project storage.
+- Local task runner now passes a bounded project file listing and small Markdown context to the model. It can apply up to six explicitly marked generated text-file blocks through the same path/extension/size checks; generated code is not executed.
 - Live five-second RAM/process-PSS/Android thermal telemetry and a conservative adaptive workload policy (agent concurrency/token hints).
 - Pinned llama.cpp Android JNI binding and ARM64 CMake integration.
 - Kotlin adapter implementing the project's streaming `ModelRuntime` interface.
@@ -22,7 +23,7 @@
 - Runtime inference speed, peak memory, model compatibility, thermal behavior and stop responsiveness have not yet been measured on the target phone.
 - GPU/Vulkan/Adreno acceleration is not enabled; current integration targets the ARM64 CPU backend.
 - Independent simultaneous LLM agents, agent-to-agent negotiation and autonomous task decomposition. Role profiles currently run sequentially through one model context.
-- Automatic agent-driven use of the workspace tools; the file-access API and manual editor exist, but the model cannot yet invoke file tools autonomously.\n- Permissioned workspace file-edit tools, generated-code sandbox execution, Gradle builds, APK compilation or game testing from inside the app.
+- Model-driven multi-round tool calling, robust patch/diff application, project-wide semantic indexing and autonomous repair loops. Current file generation uses a strict marked-block response format and applies at most six text files per task.\n- Generated-code sandbox execution, Gradle builds, APK compilation or game testing from inside the app.
 - Generated-code sandbox execution, Gradle builds, APK compilation or game testing from inside the app.
 - Full Android virtual machine, companion pairing, encrypted remote-control protocol or emulator loops.
 - Inference-aware thermal scheduling; current governor only computes conservative workload hints.
