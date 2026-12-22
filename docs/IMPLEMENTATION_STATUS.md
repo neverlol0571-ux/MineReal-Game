@@ -22,12 +22,12 @@
 - Android CI configured with the required NDK and CMake versions.
 
 ## Not yet verified or not implemented
-- The local memory store and UI integration are included in PR #2; the PR-specific CI validation is pending.
+- The local memory store and UI integration are included in PR #3; the PR-specific CI validation is pending.
 - The baseline `main` commit built successfully in GitHub Actions (unit tests and ARM64 debug APK assembly). The expanded assistant + memory PR still requires its own CI run before its APK can be considered validated.
 - Runtime inference speed, peak memory, model compatibility, thermal behavior and stop responsiveness have not yet been measured on the target phone.
 - GPU/Vulkan/Adreno acceleration is not enabled; current integration targets the ARM64 CPU backend.
-- Independent simultaneous LLM agents, agent-to-agent negotiation and autonomous task decomposition. Role profiles currently run sequentially through one model context.
-- Model-driven multi-round tool calling, robust patch/diff application, project-wide semantic indexing and autonomous repair loops. Current file generation uses a strict marked-block response format and applies at most six text files per task.\n- Generated-code sandbox execution, Gradle builds, APK compilation or game testing from inside the app.
+- Independent simultaneous LLM agents and agent-to-agent negotiation are not implemented. Role profiles run sequentially through one model context. A local model-driven task planner now creates a bounded dependency graph and persists validated role tasks atomically.
+- Model-driven multi-round tool calling, robust patch/diff application, project-wide semantic indexing and autonomous code repair loops. Current file generation uses a strict marked-block response format and applies at most six text files per task.\n- Generated-code sandbox execution, Gradle builds, APK compilation or game testing from inside the app.
 - Full Android virtual machine, companion pairing, encrypted remote-control protocol or emulator loops.
 - Inference-aware thermal scheduling; current governor only computes conservative workload hints.
 
@@ -46,6 +46,12 @@
 - The main workspace screen exposes the inspection report and performs the scan off the UI thread.
 - Added a second static build-readiness preflight for Android debug APK projects. It checks Gradle settings/build files, wrapper, Android plugin, compileSdk, manifest, source files and test folders without executing project scripts. The result is displayed in the project UI; it is not a build and does not claim an APK was produced.
 - Extracted the build-readiness rules into a deterministic pure evaluator and added JVM unit tests for valid Android prerequisites, missing build files and truncated scans. These tests are part of the Android Gradle test source set.
+
+## Local task planning
+- The selected local model can turn a project goal into a bounded 2–8 step plan with role assignments and prerequisite indices.
+- The parser rejects unknown roles, malformed task descriptions, duplicate or forward dependencies, oversized plans and plans without a QA stage.
+- The orchestrator converts prerequisite indices to durable task IDs and writes the full plan in one ledger update. Dependencies only point to earlier tasks, preventing cycles by construction.
+- Tasks remain sequential because the app uses one native model context; dependency gating prevents downstream work from starting before prerequisites complete.
 
 ## Task recovery
 - Durable tasks left in `RUNNING` after Android reclaims the process are recovered to `QUEUED` at the next batch start.
