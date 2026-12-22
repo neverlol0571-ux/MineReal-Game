@@ -43,6 +43,25 @@ class ProjectMemoryStoreTest {
         assertEquals(damagedContent, memoryFile.readText())
     }
 
+    @Test fun partiallyCorruptedMemoryIsNotSilentlyDroppedOrOverwritten() {
+        val root = Files.createTempDirectory("minereal-memory-partial-corrupt").toFile()
+        val store = ProjectMemoryStore(root)
+        val memoryFile = java.io.File(root, "global.json")
+        val damagedContent = """[{"id":"ok","title":"Keep","content":"Recoverable","createdAt":1,"updatedAt":1},{"id":"broken"}]"""
+        memoryFile.writeText(damagedContent)
+
+        assertThrows(org.json.JSONException::class.java) {
+            store.list(MemoryScope.GLOBAL)
+        }
+        assertThrows(org.json.JSONException::class.java) {
+            store.save(MemoryScope.GLOBAL, "New", "Do not replace old data")
+        }
+        assertThrows(org.json.JSONException::class.java) {
+            store.delete(MemoryScope.GLOBAL, "ok")
+        }
+        assertEquals(damagedContent, memoryFile.readText())
+    }
+
     @Test fun invalidProjectIdsAndOversizedEntriesAreRejected() {
         val store = ProjectMemoryStore(Files.createTempDirectory("minereal-memory-validation").toFile())
         assertThrows(IllegalArgumentException::class.java) {
