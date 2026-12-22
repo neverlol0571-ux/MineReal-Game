@@ -114,6 +114,9 @@ class LocalTaskExecutionService(
                 generation.stream(chat.id, "$instruction\n\n$request", 2048).collect { output.append(it) }
                 if (output.isBlank()) error("Модель вернула пустой результат")
                 val applied = fileExecutor.apply(projectId, output.toString(), 6)
+                if (applied.rejected.isNotEmpty()) {
+                    error("Invalid FILE block output: " + applied.rejected.joinToString("; "))
+                }
                 orchestrator.complete(task.id, output.toString() + "\n\n" + applied.summary)
                 completed++
             } catch (error: Throwable) {
