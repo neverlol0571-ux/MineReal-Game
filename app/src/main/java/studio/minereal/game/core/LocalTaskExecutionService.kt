@@ -126,13 +126,18 @@ class LocalTaskExecutionService(
                 }
                 val diagnostic = TaskFailureClassifier.classify(error)
                 val failureText = diagnostic.recoveryPrompt()
-                runCatching {
+                try {
                     orchestrator.fail(
                         task.id,
                         failureText,
                         retry = diagnostic.kind.retryable,
                         retryRoleId = if (diagnostic.retryAsEngineer) "engineer" else task.roleId
                     )
+                } catch (ledgerError: Throwable) {
+                    // Do not hide a failed durable transition: the caller must know
+                    // that the task's recovery state could not be persisted.
+                    ledgerError.addSuppressed(error)
+                    throw ledgerError
                 }
                 failed++
             }
