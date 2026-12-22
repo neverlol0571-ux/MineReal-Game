@@ -64,6 +64,8 @@ class LocalTaskExecutionService(
 
                     $fileContext
 
+                    ${if (!task.error.isNullOrBlank()) "ПРЕДЫДУЩАЯ ОШИБКА (обязательно исправь её, не повторяй прежнее решение):\n${task.error}\n" else ""}
+
                     ЗАДАЧА:
                     ${task.prompt}
                 """.trimIndent()
@@ -78,7 +80,16 @@ class LocalTaskExecutionService(
                     runCatching { orchestrator.cancel(task.id) }
                     throw error
                 }
-                runCatching { orchestrator.fail(task.id, error.message ?: "Ошибка локальной генерации") }
+                val diagnostic = TaskFailureClassifier.classify(error)
+                val failureText = "[${diagnostic.kind.title}] ${diagnostic.message}"
+                runCatching {
+                    orchestrator.fail(
+                        task.id,
+                        failureText,
+                        retry = diagnostic.kind.retryable,
+                        retryRoleId = if (diagnostic.retryAsEngineer) "engineer" else task.roleId
+                    )
+                }
                 failed++
             }
         }
