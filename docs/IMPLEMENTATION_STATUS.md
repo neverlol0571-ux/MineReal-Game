@@ -22,8 +22,8 @@
 - Android CI configured with the required NDK and CMake versions.
 
 ## Not yet verified or not implemented
-- The local memory store and UI integration are committed on the active development branch; CI validation is pending.
-- The native ARM64 integration is still awaiting a successful CI build. The latest inspected CI run failed earlier at Kotlin compilation in MainActivity due to literal escaped newlines; those syntax errors have now been corrected and a new build is queued.
+- The local memory store and UI integration are included in PR #2; the PR-specific CI validation is pending.
+- The baseline `main` commit built successfully in GitHub Actions (unit tests and ARM64 debug APK assembly). The expanded assistant + memory PR still requires its own CI run before its APK can be considered validated.
 - Runtime inference speed, peak memory, model compatibility, thermal behavior and stop responsiveness have not yet been measured on the target phone.
 - GPU/Vulkan/Adreno acceleration is not enabled; current integration targets the ARM64 CPU backend.
 - Independent simultaneous LLM agents, agent-to-agent negotiation and autonomous task decomposition. Role profiles currently run sequentially through one model context.
