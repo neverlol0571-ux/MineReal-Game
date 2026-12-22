@@ -56,13 +56,13 @@ class AgentWorkspaceExecutorTest {
     @Test fun rollsBackEarlierWritesWhenLaterWriteFails() {
         val f = fixture()
         assertTrue(f.workspace.write(f.project.id, "a.txt", "original").success)
-        assertTrue(f.workspace.write(f.project.id, "blocker", "not a directory").success)
-        val output = "<<<FILE: a.txt>>>\nchanged\n<<<END_FILE>>>\n<<<FILE: blocker/child.txt>>>\nnew\n<<<END_FILE>>>"
+        assertTrue(f.workspace.write(f.project.id, "blocker.txt", "not a directory").success)
+        val output = "<<<FILE: a.txt>>>\nchanged\n<<<END_FILE>>>\n<<<FILE: blocker.txt/child.txt>>>\nnew\n<<<END_FILE>>>"
         val result = f.executor.apply(f.project.id, output)
         assertTrue(result.written.isEmpty())
         assertTrue(result.rejected.any { it.contains("отменён") })
         assertEquals("original", f.workspace.read(f.project.id, "a.txt"))
-        assertFalse(f.workspace.exists(f.project.id, "blocker/child.txt"))
+        assertFalse(f.workspace.exists(f.project.id, "blocker.txt/child.txt"))
     }
 
     @Test fun backupFailurePreventsEveryWrite() {
