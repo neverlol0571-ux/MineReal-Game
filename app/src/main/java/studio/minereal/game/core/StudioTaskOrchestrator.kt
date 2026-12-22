@@ -125,7 +125,10 @@ class StudioTaskOrchestrator internal constructor(private val root: File) {
         return (0 until snapshot.length()).map { i ->
             val item = snapshot.optJSONObject(i)
                 ?: throw IOException("Повреждена запись №${i + 1} в очереди; исходный файл сохранён")
-            decode(item)
+            try { decode(item) } catch (error: Exception) {
+                if (error is IOException) throw error
+                throw IOException("Не удалось прочитать задачу №${i + 1}; исходный файл сохранён", error)
+            }
         }.also { all ->
             if (all.map { it.id }.distinct().size != all.size) throw IOException("В очереди обнаружены повторяющиеся ID задач; исходный файл сохранён")
         }.filter { projectId == null || it.projectId == projectId }
