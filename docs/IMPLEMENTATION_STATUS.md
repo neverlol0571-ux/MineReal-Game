@@ -41,3 +41,4 @@
 - Added a bounded, read-only workspace inspector that walks at most 300 files and 64 pending directories, checks common Gradle/Android project markers and reports likely missing build prerequisites.
 - The inspection is static only: it does not execute project code, invoke Gradle or claim that a build succeeded.
 - The main workspace screen exposes the inspection report and performs the scan off the UI thread.
+- Added a second static build-readiness preflight for Android debug APK projects. It checks Gradle settings/build files, wrapper, Android plugin, compileSdk, manifest, source files and test folders without executing project scripts. The result is displayed in the project UI; it is not a build and does not claim an APK was produced.
