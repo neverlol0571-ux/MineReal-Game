@@ -33,27 +33,27 @@ internal fun analyzeProjectDependencies(
     truncated: Boolean = false
 ): ProjectDependencyReport {
     val packages = sources.mapNotNull { (path, text) ->
-        val packageName = Regex("(?m)^\\\\s*package\\\\s+([A-Za-z_][A-Za-z0-9_.]*)").find(text)?.groupValues?.get(1)
-        val declaration = Regex("(?m)^\\\\s*(?:(?:public|internal|private|protected|open|abstract|data|sealed|enum|annotation|object|companion)\\\\s+)*(?:class|interface|object|enum\\\\s+class|annotation\\\\s+class)\\\\s+([A-Za-z_][A-Za-z0-9_]*)").find(text)?.groupValues?.get(1)
+        val packageName = Regex("(?m)^\\s*package\\s+([A-Za-z_][A-Za-z0-9_.]*)").find(text)?.groupValues?.get(1)
+        val declaration = Regex("(?m)^\\s*(?:(?:public|internal|private|protected|open|abstract|data|sealed|enum|annotation|object|companion)\\s+)*(?:class|interface|object|enum\\s+class|annotation\\s+class)\\s+([A-Za-z_][A-Za-z0-9_]*)").find(text)?.groupValues?.get(1)
         if (packageName != null && declaration != null) "$packageName.$declaration" to path else null
     }.toMap()
     val edges = linkedSetOf<ProjectDependencyEdge>()
     val unresolved = linkedSetOf<String>()
     sources.forEach { (path, text) ->
-        Regex("(?m)^\\\\s*import\\\\s+([A-Za-z_][A-Za-z0-9_.]*)(?:\\\\s+as\\\\s+\\\\w+)?\\\\s*$").findAll(text).forEach { match ->
+        Regex("(?m)^\\s*import\\s+([A-Za-z_][A-Za-z0-9_.]*)(?:\\s+as\\s+\\w+)?\\s*$").findAll(text).forEach { match ->
             val imported = match.groupValues[1].removeSuffix(".*")
             val target = packages[imported]
             if (target != null && target != path) edges += ProjectDependencyEdge(path, target, "Kotlin/Java import")
             else if (target == null && packages.keys.any { it.startsWith(imported.substringBeforeLast('.', "")) }) unresolved += "$path -> $imported"
         }
         if (path.endsWith(".gradle.kts") || path.endsWith(".gradle")) {
-            Regex("project\\\\s*\\\\(\\\\s*[\"']:(?:[A-Za-z0-9_-]+:)*([A-Za-z0-9_-]+)[\"']\\\\s*\\\\)").findAll(text).forEach {
+            Regex("project\\s*\\(\\s*[\"']:(?:[A-Za-z0-9_-]+:)*([A-Za-z0-9_-]+)[\"']\\s*\\)").findAll(text).forEach {
                 edges += ProjectDependencyEdge(path, "Gradle module :${it.groupValues[1]}", "Gradle project dependency")
             }
         }
     }
     val modules = sources.filterKeys { it == "settings.gradle" || it == "settings.gradle.kts" }
-        .values.flatMap { Regex("include\\\\s*\\\\(\\\\s*[\"'](:[A-Za-z0-9_:-]+)[\"']\\\\s*\\\\)").findAll(it).map { m -> m.groupValues[1] }.toList() }
+        .values.flatMap { Regex("include\\s*\\(\\s*[\"'](:[A-Za-z0-9_:-]+)[\"']\\s*\\)").findAll(it).map { m -> m.groupValues[1] }.toList() }
         .distinct().sorted()
     return ProjectDependencyReport(sources.size, edges.toList().sortedWith(compareBy({ it.from }, { it.to })),
         unresolved.toList().sorted(), modules, truncated)
@@ -105,11 +105,4 @@ class ProjectDependencyAnalyzer(private val workspace: ProjectWorkspaceTools) {
 
     }
 
-    companion object {
-        private val PACKAGE = Regex("(?m)^\\s*package\\s+([A-Za-z_][A-Za-z0-9_.]*)")
-        private val DECLARATION = Regex("(?m)^\\s*(?:public\\s+|internal\\s+|private\\s+|protected\\s+|open\\s+|abstract\\s+|data\\s+|sealed\\s+|enum\\s+|annotation\\s+|object\\s+|companion\\s+)*(?:class|interface|object|enum\\s+class|annotation\\s+class)\\s+([A-Za-z_][A-Za-z0-9_]*)")
-        private val IMPORT = Regex("(?m)^\\s*import\\s+([A-Za-z_][A-Za-z0-9_.]*)(?:\\s+as\\s+\\w+)?\\s*$")
-        private val PROJECT_DEPENDENCY = Regex("project\\s*\\(\\s*[\"']:(?:[A-Za-z0-9_-]+:)*([A-Za-z0-9_-]+)[\"']\\s*\\)")
-        private val INCLUDE = Regex("include\\s*\\(\\s*[\"'](:[A-Za-z0-9_:-]+)[\"']\\s*\\)")
-    }
 }
