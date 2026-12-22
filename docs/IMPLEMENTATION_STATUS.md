@@ -96,3 +96,10 @@
 - Тема применяется сразу к базовой палитре Compose, верхней панели, навигации и карточкам; предыдущая тема доступна для отката.
 - История и настройки хранятся локально. Автообновление требует загруженную совместимую локальную модель и не выполняется непрерывно в фоне.
 - Добавлены JVM-тесты проверки JSON, цветов, контраста, сохранения, интервала автообновления и отката.
+
+## Workspace index durability
+- The workspace index is no longer silently replaced with an empty catalog when JSON is malformed; reads and mutations fail with a diagnostic while preserving the original file.
+- Index writes use a synced temporary file and atomic replacement, with a compatibility fallback only when atomic moves are unsupported.
+- Project metadata and README creation also use temporary-file replacement. If project registration fails, only the newly created unregistered directory is removed.
+- Older indexes without a task array remain readable and gain the array on the next successful mutation.
+- Added regression tests for corrupt-index preservation, project/task persistence across repository recreation and legacy-index compatibility.
