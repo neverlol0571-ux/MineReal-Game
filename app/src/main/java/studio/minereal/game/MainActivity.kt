@@ -314,6 +314,28 @@ private fun MineRealApp() {
                                     if (!generationCoordinator.isLoaded(config.selectedModelPath)) {
                                         generationCoordinator.loadSelected(config.selectedModelPath).getOrThrow()
                                     }
+                                    val planned = taskExecution.planAndQueue(selectedProjectId, prompt.trim())
+                                    notice = "План создан: ${planned.size} этапа; зависимости сохранены"
+                                    prompt = ""
+                                    revision++
+                                } catch (error: Throwable) {
+                                    notice = error.message ?: "Не удалось создать план"
+                                } finally { generationBusy = false }
+                            }
+                        }
+                    }, enabled = selectedProjectId.isNotBlank() && prompt.isNotBlank() && !generationBusy, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (generationBusy) "Планирование…" else "Составить план разработки ИИ")
+                    }
+                    Button(onClick = {
+                        if (!config.selectedModelIsValid(modelCatalog)) {
+                            notice = "Сначала импортируй и выбери GGUF-модель"
+                        } else {
+                            generationBusy = true
+                            scope.launch {
+                                try {
+                                    if (!generationCoordinator.isLoaded(config.selectedModelPath)) {
+                                        generationCoordinator.loadSelected(config.selectedModelPath).getOrThrow()
+                                    }
                                     val result = taskExecution.runBatch(selectedProjectId, 6)
                                     notice = "Готово: ${result.completed}; ошибок: ${result.failed}; осталось: ${result.remaining}"
                                     workspaceEntries = withContext(Dispatchers.IO) { workspaceTools.list(selectedProjectId) }
