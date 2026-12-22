@@ -26,6 +26,39 @@ data class ProjectDependencyReport(
     }.trim()
 }
 
+
+/** Pure analysis entry point used by JVM tests and bounded workspace scans. */
+internal fun analyzeProjectDependencies(
+    sources: Map<String, String>,
+    truncated: Boolean = false
+): ProjectDependencyReport {
+    val packages = sources.mapNotNull { (path, text) ->
+        val packageName = Regex("(?m)^\\\\s*package\\\\s+([A-Za-z_][A-Za-z0-9_.]*)").find(text)?.groupValues?.get(1)
+        val declaration = Regex("(?m)^\\\\s*(?:(?:public|internal|private|protected|open|abstract|data|sealed|enum|annotation|object|companion)\\\\s+)*(?:class|interface|object|enum\\\\s+class|annotation\\\\s+class)\\\\s+([A-Za-z_][A-Za-z0-9_]*)").find(text)?.groupValues?.get(1)
+        if (packageName != null && declaration != null) "$packageName.$declaration" to path else null
+    }.toMap()
+    val edges = linkedSetOf<ProjectDependencyEdge>()
+    val unresolved = linkedSetOf<String>()
+    sources.forEach { (path, text) ->
+        Regex("(?m)^\\\\s*import\\\\s+([A-Za-z_][A-Za-z0-9_.]*)(?:\\\\s+as\\\\s+\\\\w+)?\\\\s*$").findAll(text).forEach { match ->
+            val imported = match.groupValues[1].removeSuffix(".*")
+            val target = packages[imported]
+            if (target != null && target != path) edges += ProjectDependencyEdge(path, target, "Kotlin/Java import")
+            else if (target == null && packages.keys.any { it.startsWith(imported.substringBeforeLast('.', "")) }) unresolved += "$path -> $imported"
+        }
+        if (path.endsWith(".gradle.kts") || path.endsWith(".gradle")) {
+            Regex("project\\\\s*\\\\(\\\\s*[\"']:(?:[A-Za-z0-9_-]+:)*([A-Za-z0-9_-]+)[\"']\\\\s*\\\\)").findAll(text).forEach {
+                edges += ProjectDependencyEdge(path, "Gradle module :${it.groupValues[1]}", "Gradle project dependency")
+            }
+        }
+    }
+    val modules = sources.filterKeys { it == "settings.gradle" || it == "settings.gradle.kts" }
+        .values.flatMap { Regex("include\\\\s*\\\\(\\\\s*[\"'](:[A-Za-z0-9_:-]+)[\"']\\\\s*\\\\)").findAll(it).map { m -> m.groupValues[1] }.toList() }
+        .distinct().sorted()
+    return ProjectDependencyReport(sources.size, edges.toList().sortedWith(compareBy({ it.from }, { it.to })),
+        unresolved.toList().sorted(), modules, truncated)
+}
+
 /** Bounded, read-only dependency discovery. It never evaluates build scripts or source code. */
 class ProjectDependencyAnalyzer(private val workspace: ProjectWorkspaceTools) {
     fun inspect(projectId: String): ProjectDependencyReport {
@@ -68,38 +101,8 @@ class ProjectDependencyAnalyzer(private val workspace: ProjectWorkspaceTools) {
                 }
             }
         }
-        val packages = content.mapNotNull { (path, text) ->
-            val packageName = PACKAGE.find(text)?.groupValues?.get(1)
-            val declaration = DECLARATION.find(text)?.groupValues?.get(1)
-            if (packageName != null && declaration != null) {
-                "$packageName.$declaration" to path
-            } else null
-        }.toMap()
-        val edges = linkedSetOf<ProjectDependencyEdge>()
-        val unresolved = linkedSetOf<String>()
-        content.forEach { (path, text) ->
-            IMPORT.findAll(text).forEach { match ->
-                val imported = match.groupValues[1].removeSuffix(".*")
-                val target = packages[imported]
-                if (target != null && target != path) {
-                    edges += ProjectDependencyEdge(path, target, "Kotlin/Java import")
-                } else if (target == null && packages.keys.any { it.startsWith(imported.substringBeforeLast('.', "")) }) {
-                    unresolved += "$path -> $imported"
-                }
-            }
-            if (path.endsWith(".gradle.kts") || path.endsWith(".gradle")) {
-                PROJECT_DEPENDENCY.findAll(text).forEach { match ->
-                    val module = match.groupValues[1]
-                    val target = "Gradle module :$module"
-                    edges += ProjectDependencyEdge(path, target, "Gradle project dependency")
-                }
-            }
-        }
-        val modules = content.keys.filter { it == "settings.gradle" || it == "settings.gradle.kts" }
-            .flatMap { path -> INCLUDE.findAll(content[path].orEmpty()).map { it.groupValues[1] }.toList() }
-            .distinct().sorted()
-        return ProjectDependencyReport(content.size, edges.toList().sortedWith(compareBy({ it.from }, { it.to })),
-            unresolved.toList().sorted(), modules, truncated)
+        return analyzeProjectDependencies(content, truncated)
+
     }
 
     companion object {
