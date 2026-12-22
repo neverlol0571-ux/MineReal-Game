@@ -32,23 +32,34 @@ internal fun analyzeProjectDependencies(
     sources: Map<String, String>,
     truncated: Boolean = false
 ): ProjectDependencyReport {
-    val packages = sources.mapNotNull { (path, text) ->
+    val packageDeclarations = sources.flatMap { (path, text) ->
         val packageName = Regex("(?m)^\\s*package\\s+([A-Za-z_][A-Za-z0-9_.]*)").find(text)?.groupValues?.get(1)
-        val declaration = Regex("(?m)^\\s*(?:(?:public|internal|private|protected|open|abstract|data|sealed|enum|annotation|object|companion)\\s+)*(?:class|interface|object|enum\\s+class|annotation\\s+class)\\s+([A-Za-z_][A-Za-z0-9_]*)").find(text)?.groupValues?.get(1)
-        if (packageName != null && declaration != null) "$packageName.$declaration" to path else null
-    }.toMap()
+        if (packageName == null) emptyList() else {
+            Regex("(?m)^\\s*(?:(?:public|internal|private|protected|open|abstract|data|sealed|enum|annotation|object|companion)\\s+)*(?:class|interface|object|enum\\s+class|annotation\\s+class)\\s+([A-Za-z_][A-Za-z0-9_]*)")
+                .findAll(text).map { "$packageName.${it.groupValues[1]}" to path }.toList()
+        }
+    }
+    val packages = packageDeclarations.groupBy({ it.first }, { it.second })
     val edges = linkedSetOf<ProjectDependencyEdge>()
     val unresolved = linkedSetOf<String>()
     sources.forEach { (path, text) ->
         Regex("(?m)^\\s*import\\s+([A-Za-z_][A-Za-z0-9_.]*)(?:\\s+as\\s+\\w+)?\\s*$").findAll(text).forEach { match ->
-            val imported = match.groupValues[1].removeSuffix(".*")
-            val target = packages[imported]
-            if (target != null && target != path) edges += ProjectDependencyEdge(path, target, "Kotlin/Java import")
-            else if (target == null && packages.keys.any { it.startsWith(imported.substringBeforeLast('.', "")) }) unresolved += "$path -> $imported"
+            val imported = match.groupValues[1]
+            if (imported.endsWith(".*")) {
+                val packageName = imported.removeSuffix(".*")
+                val targets = packages.filterKeys { it.startsWith("$packageName.") }.values.flatten().distinct()
+                targets.filter { it != path }.forEach { edges += ProjectDependencyEdge(path, it, "Kotlin/Java wildcard import") }
+            } else {
+                val targets = packages[imported].orEmpty()
+                targets.filter { it != path }.forEach { edges += ProjectDependencyEdge(path, it, "Kotlin/Java import") }
+                if (targets.isEmpty() && packages.keys.any { it.startsWith(imported.substringBeforeLast('.', "")) }) {
+                    unresolved += "$path -> $imported"
+                }
+            }
         }
         if (path.endsWith(".gradle.kts") || path.endsWith(".gradle")) {
-            Regex("project\\s*\\(\\s*[\"']:(?:[A-Za-z0-9_-]+:)*([A-Za-z0-9_-]+)[\"']\\s*\\)").findAll(text).forEach {
-                edges += ProjectDependencyEdge(path, "Gradle module :${it.groupValues[1]}", "Gradle project dependency")
+            Regex("project\\s*\\(\\s*[\"'](:[A-Za-z0-9_:-]+)[\"']\\s*\\)").findAll(text).forEach {
+                edges += ProjectDependencyEdge(path, "Gradle module ${it.groupValues[1]}", "Gradle project dependency")
             }
         }
     }
