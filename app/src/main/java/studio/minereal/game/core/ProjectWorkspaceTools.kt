@@ -1,0 +1,97 @@
+package studio.minereal.game.core
+
+import android.content.Context
+import java.io.File
+import java.io.IOException
+
+data class WorkspaceEntry(val path: String, val directory: Boolean, val sizeBytes: Long)
+
+data class WorkspaceOperationResult(val success: Boolean, val message: String, val content: String? = null)
+
+/**
+ * Permission-bounded project file access.
+ * Paths are always relative to a registered app-private project root.
+ * This is a filesystem boundary, not an execution sandbox for untrusted code.
+ */
+class ProjectWorkspaceTools(context: Context, private val repository: WorkspaceRepository) {
+    private val projectsRoot = File(context.filesDir, "minereal_workspace/projects").canonicalFile
+    private val maxReadBytes = 512 * 1024L
+    private val maxWriteBytes = 256 * 1024L
+    private val maxEntries = 500
+
+    private fun projectRoot(projectId: String): File {
+        require(projectId.isNotBlank()) { "Не указан проект" }
+        val project = repository.projects().firstOrNull { it.id == projectId }
+            ?: throw IllegalArgumentException("Проект не найден")
+        val root = File(project.path).canonicalFile
+        require(root.toPath().startsWith(projectsRoot.toPath())) { "Путь проекта вне рабочей области" }
+        require(root.isDirectory) { "Папка проекта недоступна" }
+        return root
+    }
+
+    private fun resolve(root: File, relativePath: String, allowMissingLeaf: Boolean): File {
+        val raw = relativePath.trim()
+        require(raw.isNotEmpty() && raw.length <= 512) { "Некорректный путь" }
+        require(!raw.startsWith("/") && !raw.startsWith("\\") && !raw.contains(':')) { "Нужен относительный путь" }
+        val segments = raw.replace('\\\\', '/').split('/')
+        require(segments.none { it.isBlank() || it == "." || it == ".." }) { "Путь содержит запрещённый сегмент" }
+        var current = root
+        segments.forEachIndexed { index, segment ->
+            current = File(current, segment)
+            if (current.exists()) {
+                require(!java.nio.file.Files.isSymbolicLink(current.toPath())) { "Символические ссылки запрещены" }
+            } else if (!(allowMissingLeaf && index == segments.lastIndex)) {
+                // Missing parent directories are allowed only for a write; create them later.
+                require(allowMissingLeaf) { "Файл или папка не найдены" }
+            }
+        }
+        val canonical = current.canonicalFile
+        require(canonical.toPath().startsWith(root.canonicalFile.toPath())) { "Выход за границы проекта" }
+        return canonical
+    }
+
+    @Synchronized
+    fun list(projectId: String, relativeDirectory: String = ""): List<WorkspaceEntry> {
+        val root = projectRoot(projectId)
+        val dir = if (relativeDirectory.isBlank()) root else resolve(root, relativeDirectory, false)
+        require(dir.isDirectory) { "Указанный путь не является папкой" }
+        return (dir.listFiles() ?: emptyArray()).take(maxEntries).map { child ->
+            require(!java.nio.file.Files.isSymbolicLink(child.toPath())) { "Обнаружена символическая ссылка" }
+            WorkspaceEntry(child.relativeTo(root).invariantSeparatorsPath, child.isDirectory, if (child.isFile) child.length() else 0L)
+        }.sortedWith(compareBy<WorkspaceEntry> { !it.directory }.thenBy { it.path })
+    }
+
+    @Synchronized
+    fun read(projectId: String, relativePath: String): String {
+        val file = resolve(projectRoot(projectId), relativePath, false)
+        require(file.isFile) { "Это не файл" }
+        require(file.length() <= maxReadBytes) { "Файл слишком большой для чтения" }
+        val allowed = setOf("txt", "md", "json", "xml", "kt", "kts", "java", "py", "js", "ts", "html", "css", "gradle", "properties", "yml", "yaml", "toml", "sh", "c", "cpp", "h", "hpp")
+        require(file.extension.lowercase() in allowed) { "Тип файла не разрешён для текстового чтения" }
+        return file.readText(Charsets.UTF_8)
+    }
+
+    @Synchronized
+    fun write(projectId: String, relativePath: String, content: String): WorkspaceOperationResult {
+        return try {
+            require(content.toByteArray(Charsets.UTF_8).size <= maxWriteBytes) { "Содержимое превышает лимит 256 КБ" }
+            val root = projectRoot(projectId)
+            val file = resolve(root, relativePath, true)
+            require(!file.exists() || file.isFile) { "Путь занят папкой" }
+            val allowed = setOf("txt", "md", "json", "xml", "kt", "kts", "java", "py", "js", "ts", "html", "css", "gradle", "properties", "yml", "yaml", "toml", "sh", "c", "cpp", "h", "hpp")
+            require(file.extension.lowercase() in allowed) { "Тип файла не разрешён для записи" }
+            file.parentFile?.mkdirs()
+            val parent = file.parentFile?.canonicalFile ?: root
+            require(parent.toPath().startsWith(root.toPath())) { "Родительская папка вне проекта" }
+            val temp = File(parent, ".${file.name}.${System.nanoTime()}.tmp")
+            temp.writeText(content, Charsets.UTF_8)
+            if (!temp.renameTo(file)) {
+                temp.delete()
+                throw IOException("Не удалось атомарно сохранить файл")
+            }
+            WorkspaceOperationResult(true, "Файл сохранён: ${relativePath}")
+        } catch (error: Exception) {
+            WorkspaceOperationResult(false, error.message ?: "Ошибка записи")
+        }
+    }
+}
