@@ -42,7 +42,23 @@ class UiEvolutionEngine(private val root: File) {
         runCatching { JSONObject(settingsFile.readText()).optBoolean("automatic", true) }.getOrDefault(true)
 
     @Synchronized fun setAutomaticEnabled(enabled: Boolean) {
-        writeAtomically(settingsFile, JSONObject().put("automatic", enabled).toString())
+        val settings = if (settingsFile.isFile) runCatching { JSONObject(settingsFile.readText()) }.getOrDefault(JSONObject()) else JSONObject()
+        settings.put("automatic", enabled)
+        writeAtomically(settingsFile, settings.toString())
+    }
+
+    /** Automatic redesign runs at most once per 12 hours and only after a normal model turn. */
+    @Synchronized fun shouldRunAutomatic(now: Long = System.currentTimeMillis()): Boolean {
+        if (!isAutomaticEnabled()) return false
+        val last = runCatching { JSONObject(settingsFile.readText()).optLong("lastAttemptAt", 0L) }.getOrDefault(0L)
+        return now - last >= 12L * 60L * 60L * 1000L
+    }
+
+    @Synchronized fun markAutomaticAttempt(now: Long = System.currentTimeMillis()) {
+        val settings = if (settingsFile.isFile) runCatching { JSONObject(settingsFile.readText()) }.getOrDefault(JSONObject()) else JSONObject()
+        settings.put("automatic", settings.optBoolean("automatic", true))
+        settings.put("lastAttemptAt", now)
+        writeAtomically(settingsFile, settings.toString())
     }
 
     @Synchronized fun history(): List<UiTheme> {
