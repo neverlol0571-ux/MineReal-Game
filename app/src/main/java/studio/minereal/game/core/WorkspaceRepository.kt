@@ -27,9 +27,11 @@ class WorkspaceRepository(context: Context) {
         if (!indexFile.exists()) return JSONObject().put("projects", JSONArray()).put("tasks", JSONArray())
         return try {
             val parsed = JSONObject(indexFile.readText(Charsets.UTF_8))
-            require(parsed.optJSONArray("projects") != null && parsed.optJSONArray("tasks") != null) {
-                "Индекс рабочей области не содержит обязательные разделы"
+            require(parsed.optJSONArray("projects") != null) {
+                "Индекс рабочей области не содержит список проектов"
             }
+            // Older app versions may not have written an empty task list yet.
+            if (parsed.optJSONArray("tasks") == null) parsed.put("tasks", JSONArray())
             parsed
         } catch (error: Exception) {
             throw IOException(
