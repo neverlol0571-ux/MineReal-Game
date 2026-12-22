@@ -19,6 +19,12 @@ class AgentWorkspaceExecutor(
         val parsed = parser.parse(generatedText, maxFiles)
         val written = mutableListOf<String>()
         val rejected = parsed.rejected.toMutableList()
+        // Treat malformed mixed output as one rejected transaction: never write only
+        // the valid subset when the model also emitted unsafe or broken file blocks.
+        if (rejected.isNotEmpty()) {
+            rejected += "Весь пакет файлов отклонён; исправь формат и отправь его заново."
+            return ApplyResult(emptyList(), rejected, null)
+        }
         val backupId = if (parsed.files.isNotEmpty()) backups.create(projectId, parsed.files.map { it.path }).id else null
         if (backupId != null && !backups.matchesCurrentState(projectId, backupId)) {
             rejected += "Обнаружен конфликт: файлы изменились после создания резервной копии. Изменения агента не применены."
