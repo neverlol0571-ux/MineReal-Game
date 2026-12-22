@@ -79,11 +79,38 @@ class StudioTaskOrchestrator(context: Context) {
         .put("result", t.result ?: "").put("error", t.error ?: "")
 
     @Synchronized
-    fun tasks(projectId: String? = null): List<StudioTask> =
-        (0 until read().length()).mapNotNull { i ->
-            runCatching { decode(read().getJSONObject(i)) }.getOrNull()
+    fun tasks(projectId: String? = null): List<StudioTask> {
+        val snapshot = read()
+        return (0 until snapshot.length()).mapNotNull { i ->
+            runCatching { decode(snapshot.getJSONObject(i)) }.getOrNull()
         }.filter { projectId == null || it.projectId == projectId }
             .sortedBy { it.createdAt }
+    }
+
+    /**
+     * A process death can leave a durable task in RUNNING forever. On the next
+     * batch start, return those interrupted tasks to QUEUED without consuming a
+     * retry attempt; generation did not necessarily fail and can be resumed.
+     */
+    @Synchronized
+    fun recoverInterruptedTasks(projectId: String? = null): Int {
+        val array = read()
+        var recovered = 0
+        for (index in 0 until array.length()) {
+            val item = runCatching { decode(array.getJSONObject(index)) }.getOrNull() ?: continue
+            if (item.state != StudioTaskState.RUNNING || (projectId != null && item.projectId != projectId)) continue
+            val updated = item.copy(
+                state = StudioTaskState.QUEUED,
+                error = "Предыдущее выполнение было прервано; задача возвращена в очередь.",
+                updatedAt = System.currentTimeMillis()
+            )
+            array.put(index, encode(updated))
+            record("recovered_after_process_stop", item.id, "RUNNING->QUEUED")
+            recovered++
+        }
+        if (recovered > 0) write(array)
+        return recovered
+    }
 
     @Synchronized
     fun enqueue(projectId: String, prompt: String, roleId: String = "lead", dependencies: List<String> = emptyList()): StudioTask {
