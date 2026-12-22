@@ -3,10 +3,19 @@ package studio.minereal.game.core
 import android.content.Context
 import android.net.Uri
 import java.io.File
-import java.security.MessageDigest
+import java.io.FileOutputStream
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.UUID
 
-data class LocalModelFile(val name: String, val path: String, val sizeBytes: Long, val sha256: String)
+data class LocalModelFile(
+    val name: String,
+    val path: String,
+    val sizeBytes: Long,
+    val sha256: String,
+    val validation: GgufInspection
+)
 
 /** Private model-file catalog. Import and integrity metadata only; no inference is implied. */
 class ModelCatalog(private val context: Context) {
@@ -14,51 +23,55 @@ class ModelCatalog(private val context: Context) {
 
     @Synchronized fun models(): List<LocalModelFile> = dir.listFiles()
         ?.filter { it.isFile && it.extension.equals("gguf", true) }
-        ?.mapNotNull { file ->
-            runCatching { LocalModelFile(file.name, file.absolutePath, file.length(), sha256(file)) }.getOrNull()
+        ?.map { file ->
+            val validation = GgufModelInspector.inspect(file)
+            LocalModelFile(file.name, file.absolutePath, file.length(), validation.sha256, validation)
         }?.sortedBy { it.name } ?: emptyList()
 
     @Synchronized fun contains(path: String): Boolean {
         val file = File(path)
         return runCatching {
-            file.canonicalFile.parentFile == dir.canonicalFile && file.isFile &&
-                file.extension.equals("gguf", true) && file.length() > 0
+            isCatalogFile(file) && GgufModelInspector.inspect(file).valid
         }.getOrDefault(false)
     }
 
     @Synchronized fun delete(path: String): Boolean {
-        if (!contains(path)) return false
-        return File(path).delete()
+        val file = File(path)
+        if (!runCatching { isCatalogFile(file) }.getOrDefault(false)) return false
+        return file.delete()
     }
 
-    fun importModel(uri: Uri): String = runCatching {
+    @Synchronized fun importModel(uri: Uri): String = runCatching {
         val display = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
             if (it.moveToFirst()) it.getString(0) else null
         } ?: "model.gguf"
         require(display.endsWith(".gguf", true)) { "Поддерживается импорт файлов GGUF" }
-        val target = File(dir, "${UUID.randomUUID()}.gguf")
+        val id = UUID.randomUUID().toString()
+        val target = File(dir, "$id.gguf")
+        val staging = File(dir, ".$id.part")
         try {
             context.contentResolver.openInputStream(uri)?.use { input ->
-                target.outputStream().buffered().use { output -> input.copyTo(output) }
+                FileOutputStream(staging).use { output ->
+                    input.copyTo(output)
+                    output.fd.sync()
+                }
             } ?: error("Не удалось прочитать файл")
-            require(target.length() > 0) { "Файл пуст" }
-            "Модель импортирована: ${display.take(80)} · ${target.length() / (1024 * 1024)} МБ · SHA-256 ${sha256(target).take(16)}…"
+
+            val inspection = GgufModelInspector.inspect(staging)
+            require(inspection.valid) { inspection.reason }
+            try {
+                Files.move(staging.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(staging.toPath(), target.toPath())
+            }
+            "Модель импортирована и проверена: ${display.take(80)} · ${target.length() / (1024 * 1024)} МБ · SHA-256 ${inspection.sha256.take(16)}…"
         } catch (error: Throwable) {
+            staging.delete()
             target.delete()
             throw error
         }
     }.getOrElse { "Ошибка импорта модели: ${it.message}" }
 
-    private fun sha256(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().buffered().use { input ->
-            val buffer = ByteArray(1024 * 1024)
-            while (true) {
-                val count = input.read(buffer)
-                if (count < 0) break
-                digest.update(buffer, 0, count)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
-    }
+    private fun isCatalogFile(file: File): Boolean = file.canonicalFile.parentFile == dir.canonicalFile &&
+        file.isFile && file.extension.equals("gguf", true)
 }

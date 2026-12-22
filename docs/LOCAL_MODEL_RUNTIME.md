@@ -3,9 +3,9 @@
 The Android app has a streaming runtime boundary and an ARM64 llama.cpp adapter. Model weights are not bundled; the user imports GGUF files into app-private storage.
 
 ## Model import and screening
-- Import is staged in a temporary file and moved into the catalog only after the copy completes.
+- Import is staged in a temporary file, synced, and moved into the catalog only after the copy completes.
 - The catalog checks the GGUF magic, supported header version (v2/v3), declared tensor count and metadata count, and computes SHA-256.
-- Invalid GGUF files remain visible with a reason but cannot be selected or loaded.
+- Invalid GGUF files remain visible with a reason but cannot be selected or loaded; they can still be deleted.
 - Header screening is not a full parser, tensor integrity check, compatibility guarantee, or benchmark. A model may pass the header check and still fail to load or exceed device memory.
 - Import never silently downloads model weights.
 
