@@ -85,7 +85,7 @@ private fun MineRealApp() {
     val models = remember(revision) { modelCatalog.models() }
     val decision = remember(snapshot) { AdaptiveResourceGovernor.decide(snapshot, appInForeground = true) }
     val tasks = remember(revision, selectedProjectId) { orchestrator.tasks(selectedProjectId) }
-    val sessions = remember(revision) { chats.sessions() }
+    val sessions = remember(revision) { chats.sessions().filterNot { it.title.startsWith("Внутреннее: UI evolution") } }
     val messages = remember(revision, selectedChatId) { chats.messages(selectedChatId) }
     val visibleMemories = remember(revision, selectedProjectId, memoryForProject) {
         if (memoryForProject && selectedProjectId.isNotBlank()) memoryStore.list(MemoryScope.PROJECT, selectedProjectId)
@@ -377,7 +377,7 @@ private fun MineRealApp() {
                         Button(onClick = { val chat = chats.createSession(); selectedChatId = chat.id; revision++ }, modifier = Modifier.weight(1f)) { Text("Новый чат") }
                         OutlinedButton(onClick = { if (selectedChatId.isNotBlank()) { chats.append(selectedChatId, "system", "Чат сохранён локально."); revision++ } }, enabled = selectedChatId.isNotBlank(), modifier = Modifier.weight(1f)) { Text("Сохранить отметку") }
                     }
-                    sessions.filterNot { it.title.startsWith("Внутреннее: UI evolution") }.forEach { session ->
+                    sessions.forEach { session ->
                         TextButton(onClick = { selectedChatId = session.id; revision++ }) { Text((if (session.id == selectedChatId) "● " else "○ ") + session.title, color = Color.White) }
                     }
                     messages.takeLast(30).forEach { message -> InfoCard(message.role, message.text) }
@@ -402,12 +402,16 @@ private fun MineRealApp() {
                                 notice = "Ответ локальной модели сохранён"
                                 if (uiEvolution.shouldRunAutomatic()) {
                                     uiEvolution.markAutomaticAttempt()
-                                    runCatching {
+                                    try {
                                         val internalChat = chats.createSession("Внутреннее: UI evolution")
                                         val proposal = StringBuilder()
                                         generationCoordinator.stream(internalChat.id, uiEvolution.modelPrompt(), 420).collect { proposal.append(it) }
                                         uiTheme = uiEvolution.applyModelProposal(proposal.toString())
                                         notice = "ИИ самостоятельно обновил дизайн: ${uiTheme.name}"
+                                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Throwable) {
+                                        notice = "Ответ готов; автоматическое обновление дизайна пока не удалось"
                                     }
                                 }
                                 revision++
