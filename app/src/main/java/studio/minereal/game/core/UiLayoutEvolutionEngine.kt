@@ -3,6 +3,12 @@ package studio.minereal.game.core
 import android.content.Context
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.UUID
 
 /**
  * Safe layout evolution through a tiny allow-listed design vocabulary.
@@ -45,10 +51,15 @@ class UiLayoutEvolutionEngine(private val root: File) {
     private val historyFile = File(root, "layout-history.json")
 
     @Synchronized fun current(): UiLayoutProfile = read(currentFile) ?: UiLayoutProfile.DEFAULT
-    @Synchronized fun history(): List<UiLayoutProfile> = runCatching {
-        val array = org.json.JSONArray(historyFile.readText())
-        (0 until array.length()).mapNotNull { runCatching { decode(array.getJSONObject(it)) }.getOrNull() }
-    }.getOrDefault(emptyList())
+    @Synchronized fun history(): List<UiLayoutProfile> {
+        if (!historyFile.isFile) return emptyList()
+        return try {
+            val array = org.json.JSONArray(historyFile.readText())
+            (0 until array.length()).map { decode(array.getJSONObject(it)) }
+        } catch (error: Exception) {
+            throw IOException("История компоновки повреждена; исходный файл сохранён: ${historyFile.absolutePath}", error)
+        }
+    }
 
     fun modelPrompt(): String = """
         Ты UX-дизайнер Android-студии MineReal-Game. Выбери безопасный пресет компоновки,
@@ -92,8 +103,14 @@ class UiLayoutEvolutionEngine(private val root: File) {
         return previous
     }
 
-    private fun read(file: File): UiLayoutProfile? =
-        if (!file.isFile) null else runCatching { decode(JSONObject(file.readText())) }.getOrNull()
+    private fun read(file: File): UiLayoutProfile? {
+        if (!file.isFile) return null
+        return try {
+            decode(JSONObject(file.readText()))
+        } catch (error: Exception) {
+            throw IOException("Профиль компоновки повреждён; исходный файл сохранён: ${file.absolutePath}", error)
+        }
+    }
     private fun decode(json: JSONObject) = UiLayoutProfile(
         json.getString("name"),
         UiLayoutProfile.Density.valueOf(json.getString("density")),
@@ -105,11 +122,19 @@ class UiLayoutEvolutionEngine(private val root: File) {
         .put("header", profile.header.name).put("cardShape", profile.cardShape.name)
     private fun write(file: File, value: String) {
         root.mkdirs()
-        val temp = File(root, file.name + ".tmp")
-        temp.writeText(value)
-        if (!temp.renameTo(file)) {
-            file.writeText(temp.readText())
-            temp.delete()
+        val temp = File(root, ".${file.name}.${UUID.randomUUID()}.tmp")
+        try {
+            FileOutputStream(temp).use { stream ->
+                stream.write(value.toByteArray(Charsets.UTF_8))
+                stream.fd.sync()
+            }
+            try {
+                Files.move(temp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (unsupported: AtomicMoveNotSupportedException) {
+                Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        } finally {
+            if (temp.exists()) temp.delete()
         }
     }
 }
