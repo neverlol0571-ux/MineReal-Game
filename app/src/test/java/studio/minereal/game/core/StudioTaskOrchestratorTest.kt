@@ -1,0 +1,65 @@
+package studio.minereal.game.core
+
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import org.junit.Assert.*
+import org.junit.Test
+
+class StudioTaskOrchestratorTest {
+    private fun root(): File = Files.createTempDirectory("minereal-orchestrator").toFile()
+
+    @Test fun queuedTasksCanBeCreatedAndReadBack() {
+        val store = StudioTaskOrchestrator(root())
+        val created = store.enqueue("project_a", "Сделать экран", "engineer")
+        val loaded = store.tasks("project_a")
+        assertEquals(1, loaded.size)
+        assertEquals(created.id, loaded.single().id)
+        assertEquals(StudioTaskState.QUEUED, loaded.single().state)
+    }
+
+    @Test fun malformedLedgerIsReportedAndNeverReplacedByEnqueue() {
+        val root = root()
+        val ledger = File(root, "tasks.json")
+        val damaged = """[{"id":"unfinished"""
+        ledger.writeText(damaged)
+        val store = StudioTaskOrchestrator(root)
+
+        assertThrows(IOException::class.java) { store.tasks() }
+        assertThrows(IOException::class.java) { store.enqueue("project_a", "Новая задача") }
+        assertEquals(damaged, ledger.readText())
+    }
+
+    @Test fun malformedEntryIsNotSilentlySkipped() {
+        val root = root()
+        val ledger = File(root, "tasks.json")
+        val damaged = """[{"id":"valid","projectId":"project_a","prompt":"task","roleId":"lead","state":"QUEUED","dependencies":[],"attempts":0,"createdAt":1,"updatedAt":1},{"id":"broken"}]"""
+        ledger.writeText(damaged)
+        val store = StudioTaskOrchestrator(root)
+
+        assertThrows(IOException::class.java) { store.tasks("project_a") }
+        assertEquals(damaged, ledger.readText())
+    }
+
+    @Test fun interruptedTaskRecoveryDoesNotRewriteDamagedLedger() {
+        val root = root()
+        val ledger = File(root, "tasks.json")
+        val damaged = """[null]"""
+        ledger.writeText(damaged)
+        val store = StudioTaskOrchestrator(root)
+
+        assertThrows(IOException::class.java) { store.recoverInterruptedTasks() }
+        assertEquals(damaged, ledger.readText())
+    }
+
+    @Test fun invalidStateIsReportedInsteadOfConvertedToFailed() {
+        val root = root()
+        val ledger = File(root, "tasks.json")
+        val damaged = """[{"id":"t1","projectId":"p","prompt":"task","roleId":"lead","state":"UNKNOWN","dependencies":[],"attempts":0,"createdAt":1,"updatedAt":1}]"""
+        ledger.writeText(damaged)
+        val store = StudioTaskOrchestrator(root)
+
+        assertThrows(IOException::class.java) { store.tasks() }
+        assertEquals(damaged, ledger.readText())
+    }
+}
