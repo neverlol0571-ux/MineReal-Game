@@ -59,6 +59,48 @@ if(CONTEXT_CONSTANT STREQUAL "")
     message(FATAL_ERROR "Pinned llama.cpp Android example changed its context-size constant")
 endif()
 string(REPLACE "${CONTEXT_CONSTANT}" "constexpr int DEFAULT_CONTEXT_SIZE = 4096;" AI_CHAT_SOURCE "${AI_CHAT_SOURCE}")
+
+# Make native teardown idempotent. The upstream example leaves its global pointers
+# dangling after unload; a later partial load failure could otherwise double-free
+# the previous model/context when the Kotlin Error state is reset.
+set(ANDROID_UNLOAD_OLD [=[
+Java_com_arm_aichat_internal_InferenceEngineImpl_unload(JNIEnv * /*unused*/, jobject /*unused*/) {
+    // Reset long-term & short-term states
+    reset_long_term_states();
+    reset_short_term_states();
+
+    // Free up resources
+    common_sampler_free(g_sampler);
+    g_chat_templates.reset();
+    g_batch = common_batch();
+    llama_free(g_context);
+    llama_model_free(g_model);
+}
+]=])
+set(ANDROID_UNLOAD_NEW [=[
+Java_com_arm_aichat_internal_InferenceEngineImpl_unload(JNIEnv * /*unused*/, jobject /*unused*/) {
+    // Reset long-term & short-term states before releasing their backing context.
+    reset_long_term_states();
+    reset_short_term_states();
+
+    // Release every partially initialized resource and clear global pointers so
+    // cleanup is safe after load/prepare failures and can be called more than once.
+    common_sampler_free(g_sampler);
+    g_sampler = nullptr;
+    g_chat_templates.reset();
+    g_batch = common_batch();
+    llama_free(g_context);
+    g_context = nullptr;
+    llama_model_free(g_model);
+    g_model = nullptr;
+}
+]=])
+string(FIND "${AI_CHAT_SOURCE}" "${ANDROID_UNLOAD_OLD}" ANDROID_UNLOAD_POSITION)
+if(ANDROID_UNLOAD_POSITION EQUAL -1)
+    message(FATAL_ERROR "Pinned llama.cpp Android unload implementation changed")
+endif()
+string(REPLACE "${ANDROID_UNLOAD_OLD}" "${ANDROID_UNLOAD_NEW}" AI_CHAT_SOURCE "${AI_CHAT_SOURCE}")
+
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/ai_chat_mobile.cpp" "${AI_CHAT_SOURCE}")
 
 add_library(ai-chat SHARED

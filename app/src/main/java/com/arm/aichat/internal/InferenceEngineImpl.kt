@@ -307,9 +307,13 @@ internal class InferenceEngineImpl private constructor(
                 }
 
                 is InferenceEngine.State.Error -> {
-                    Log.i(TAG, "Resetting error states...")
+                    Log.i(TAG, "Releasing native resources after engine error...")
+                    _readyForSystemPrompt = false
+                    // Error can occur after native model/context allocation. Do not
+                    // merely reset the Kotlin state: unload() now clears native globals.
+                    unload()
                     _state.value = InferenceEngine.State.Initialized
-                    Log.i(TAG, "States reset!")
+                    Log.i(TAG, "Native error state cleaned up!")
                     Unit
                 }
 
