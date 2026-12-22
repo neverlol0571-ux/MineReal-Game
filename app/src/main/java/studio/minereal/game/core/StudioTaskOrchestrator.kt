@@ -46,6 +46,8 @@ class StudioTaskOrchestrator internal constructor(private val root: File) {
     private val ledger = File(root, "tasks.json")
     private val events = File(root, "events.jsonl")
     private val maxAttempts = 3
+    @Volatile var eventLogWarning: String? = null
+        private set
 
     val residentAgents: List<AgentSlot> = listOf(
         AgentSlot("lead", "Главный разработчик"),
@@ -269,13 +271,17 @@ class StudioTaskOrchestrator internal constructor(private val root: File) {
             if (canRetry) StudioTaskState.QUEUED else StudioTaskState.FAILED,
             errorMessage = reason.take(4000), incrementAttempts = true,
             roleId = if (canRetry) retryRoleId else task.roleId)
+        if (!canRetry) refreshBlocked(next.projectId)
         return next
     }
 
     @Synchronized
-    fun cancel(taskId: String): StudioTask =
-        transition(taskId, setOf(StudioTaskState.QUEUED, StudioTaskState.BLOCKED, StudioTaskState.RUNNING),
+    fun cancel(taskId: String): StudioTask {
+        val cancelled = transition(taskId, setOf(StudioTaskState.QUEUED, StudioTaskState.BLOCKED, StudioTaskState.RUNNING),
             StudioTaskState.CANCELLED, errorMessage = "Отменено пользователем")
+        refreshBlocked(cancelled.projectId)
+        return cancelled
+    }
 
     @Synchronized
     private fun transition(
@@ -305,12 +311,30 @@ class StudioTaskOrchestrator internal constructor(private val root: File) {
 
     @Synchronized
     private fun refreshBlocked(projectId: String) {
-        val all = tasks(projectId)
-        all.filter { it.state == StudioTaskState.BLOCKED &&
-            it.dependencies.all { dep -> all.any { item -> item.id == dep && item.state == StudioTaskState.COMPLETED } }
-        }.forEach { task ->
-            transition(task.id, setOf(StudioTaskState.BLOCKED), StudioTaskState.QUEUED)
+        // Propagate terminal dependency failures through the DAG, then release
+        // tasks only when every prerequisite has completed successfully.
+        repeat(MAX_TASKS) {
+            val all = tasks(projectId)
+            val byId = all.associateBy { it.id }
+            val blocked = all.filter { it.state == StudioTaskState.BLOCKED }
+            val failedDependency = blocked.firstOrNull { task ->
+                task.dependencies.any { byId[it]?.state == StudioTaskState.FAILED || byId[it]?.state == StudioTaskState.CANCELLED }
+            }
+            if (failedDependency != null) {
+                transition(failedDependency.id, setOf(StudioTaskState.BLOCKED), StudioTaskState.FAILED,
+                    errorMessage = "Зависимость завершилась ошибкой или была отменена.")
+                return@repeat
+            }
+            val ready = blocked.firstOrNull { task ->
+                task.dependencies.all { byId[it]?.state == StudioTaskState.COMPLETED }
+            }
+            if (ready != null) {
+                transition(ready.id, setOf(StudioTaskState.BLOCKED), StudioTaskState.QUEUED)
+                return@repeat
+            }
+            return
         }
+        throw IOException("Превышен лимит распространения состояний очереди")
     }
 
     @Synchronized
@@ -322,7 +346,9 @@ class StudioTaskOrchestrator internal constructor(private val root: File) {
                 stream.fd.sync()
             }
         } catch (error: Exception) {
-            throw IOException("Состояние задачи сохранено, но не удалось записать журнал событий", error)
+            // The event log is diagnostic only. Never report a durable task
+            // transition as failed after the ledger has already been committed.
+            eventLogWarning = error.message ?: "Не удалось записать журнал событий"
         }
     }
 
