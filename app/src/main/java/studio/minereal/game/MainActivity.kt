@@ -393,7 +393,11 @@ private fun MineRealApp() {
                     OutlinedTextField(chatInput, { chatInput = it }, Modifier.fillMaxWidth(), minLines = 2, label = { Text("Сообщение") })
                     if (generatedDraft.isNotBlank()) InfoCard(if (generationBusy) "Ответ генерируется…" else "Последний ответ", generatedDraft)
                     Button(onClick = {
-                        val targetChat = if (selectedChatId.isBlank()) chats.createSession().id else selectedChatId
+                        val targetChatResult = runCatching { if (selectedChatId.isBlank()) chats.createSession().id else selectedChatId }
+                        if (targetChatResult.isFailure) {
+                            notice = targetChatResult.exceptionOrNull()?.message ?: "Не удалось открыть чат"
+                        } else {
+                        val targetChat = targetChatResult.getOrThrow()
                         selectedChatId = targetChat
                         val userPrompt = chatInput.trim()
                         chatInput = ""
@@ -429,6 +433,7 @@ private fun MineRealApp() {
                             } finally {
                                 generationBusy = false
                             }
+                        }
                         }
                     }, enabled = chatInput.isNotBlank() && !generationBusy && config.selectedModelIsValid(modelCatalog), modifier = Modifier.fillMaxWidth()) {
                         Text(if (generationBusy) "Генерация…" else "Отправить локальной модели")
