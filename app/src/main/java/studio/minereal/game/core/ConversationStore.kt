@@ -11,7 +11,7 @@ data class ChatMessage(val id: String, val role: String, val text: String, val c
 data class ChatSession(val id: String, val title: String, val updatedAt: Long)
 
 /** Durable local chat history. Corrupt records are reported, never silently discarded. */
-class ConversationStore private constructor(private val root: File) {
+class ConversationStore internal constructor(private val root: File) {
     constructor(context: Context) : this(File(context.filesDir, "minereal_workspace/chats"))
 
     init {
