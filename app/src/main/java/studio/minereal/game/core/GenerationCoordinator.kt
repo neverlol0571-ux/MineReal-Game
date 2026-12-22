@@ -113,8 +113,10 @@ class GenerationCoordinator(
     }
 
     fun cancel() {
-        runtime.cancel()
+        // Cancel the collector first so it cannot race to a normal completion
+        // after runtime.cancel() releases a suspended native generation.
         activeJob?.cancel()
+        runtime.cancel()
         mutableStatus.value = GenerationStatus(GenerationPhase.CANCELLED, "Запрошена остановка")
     }
 
