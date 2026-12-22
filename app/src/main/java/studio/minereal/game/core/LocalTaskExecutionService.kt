@@ -21,6 +21,8 @@ class LocalTaskExecutionService(
     suspend fun runBatch(projectId: String, maxTasks: Int = 6): TaskBatchResult {
         require(projectId.isNotBlank())
         require(maxTasks in 1..12)
+        // Recover tasks left RUNNING by Android process reclamation or a crash.
+        orchestrator.recoverInterruptedTasks(projectId)
         var completed = 0
         var failed = 0
         for (iteration in 0 until maxTasks) {
