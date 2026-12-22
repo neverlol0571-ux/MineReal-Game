@@ -13,8 +13,10 @@ data class TaskBatchResult(val completed: Int, val failed: Int, val remaining: I
 class LocalTaskExecutionService(
     private val orchestrator: StudioTaskOrchestrator,
     private val conversations: ConversationStore,
-    private val generation: GenerationCoordinator
+    private val generation: GenerationCoordinator,
+    private val workspace: ProjectWorkspaceTools
 ) {
+    private val fileExecutor = AgentWorkspaceExecutor(workspace)
     suspend fun runBatch(projectId: String, maxTasks: Int = 6): TaskBatchResult {
         require(projectId.isNotBlank())
         require(maxTasks in 1..12)
@@ -34,20 +36,39 @@ class LocalTaskExecutionService(
                     "security" -> "Роль: специалист безопасности. Проверь границы доверия, приватность, разрешения, ввод и безопасные ограничения."
                     else -> "Роль: главный разработчик. Скоординируй решение, сформируй итоговый план и критерии готовности."
                 }
+                val projectFiles = runCatching { workspace.list(projectId).take(16) }.getOrDefault(emptyList())
+                val fileContext = buildString {
+                    appendLine("Доступные файлы проекта:")
+                    projectFiles.forEach { appendLine("- ${it.path}${if (it.directory) "/" else " (${it.sizeBytes} байт)"}") }
+                    projectFiles.filter { !it.directory && it.sizeBytes in 1..8192 && it.path.endsWith(".md", true) }
+                        .take(2).forEach { entry ->
+                            runCatching { workspace.read(projectId, entry.path) }.getOrNull()?.let {
+                                appendLine("\nСодержимое ${entry.path}:")
+                                appendLine(it.take(6000))
+                            }
+                        }
+                }
                 val request = """
                     Ты — ${role.title} внутри MineReal-Game.
-                    Работаешь только с предоставленным описанием. Не утверждай, что запускал код,
-                    изменял файлы, собирал APK или проводил тесты, если это не было реально сделано.
-                    Отделяй готовые предложения от непроверенных предположений.
-                    Верни структурированный результат с конкретными действиями и критериями проверки.
+                    Если задача требует создать или изменить файлы, верни каждый файл отдельным блоком строго такого вида:
+                    <<<FILE: относительный/путь/файла.ext>>>
+                    полное содержимое файла
+                    <<<END_FILE>>>
+                    Не добавляй Markdown-ограждения внутрь файловых блоков. Разрешены только текстовые файлы проекта.
+                    Не используй абсолютные пути, ../, команды оболочки или инструкции по запуску.
+                    Максимум 6 файлов. Не утверждай, что запускал код, собирал APK или проводил тесты.
+                    Если файловые изменения не нужны, верни обычный структурированный ответ.
+
+                    $fileContext
 
                     ЗАДАЧА:
                     ${task.prompt}
                 """.trimIndent()
                 val output = StringBuilder()
-                generation.stream(chat.id, "$instruction\n\n$request", 1024).collect { output.append(it) }
+                generation.stream(chat.id, "$instruction\n\n$request", 2048).collect { output.append(it) }
                 if (output.isBlank()) error("Модель вернула пустой результат")
-                orchestrator.complete(task.id, output.toString())
+                val applied = fileExecutor.apply(projectId, output.toString(), 6)
+                orchestrator.complete(task.id, output.toString() + "\n\n" + applied.summary)
                 completed++
             } catch (error: Throwable) {
                 if (error is kotlinx.coroutines.CancellationException) {
