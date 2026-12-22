@@ -62,4 +62,17 @@ class StudioTaskOrchestratorTest {
         assertThrows(IOException::class.java) { store.tasks() }
         assertEquals(damaged, ledger.readText())
     }
+    @Test fun stateTransitionRefusesToRewriteLedgerWithAnyDamagedRecord() {
+        val root = root()
+        val store = StudioTaskOrchestrator(root)
+        val task = store.enqueue("project_a", "Очередь")
+        val ledger = File(root, "tasks.json")
+        val validRecord = ledger.readText().trim().removeSuffix("]")
+        val damaged = "$validRecord, null]"
+        ledger.writeText(damaged)
+
+        assertThrows(IOException::class.java) { store.cancel(task.id) }
+        assertEquals(damaged, ledger.readText())
+    }
+
 }
