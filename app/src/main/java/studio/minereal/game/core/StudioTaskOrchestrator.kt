@@ -206,6 +206,7 @@ class StudioTaskOrchestrator internal constructor(private val root: File) {
                 if (dependencies.isEmpty()) StudioTaskState.QUEUED else StudioTaskState.BLOCKED,
                 dependencies, 0, now, now)
         }
+        tasks() // refuse to extend a ledger containing any malformed record
         val snapshot = read()
         created.forEach { snapshot.put(encode(it)) }
         write(snapshot)
@@ -262,6 +263,7 @@ class StudioTaskOrchestrator internal constructor(private val root: File) {
         incrementAttempts: Boolean = false,
         roleId: String? = null
     ): StudioTask {
+        tasks() // validate every record before a state transition can rewrite the ledger
         val array = read()
         val index = (0 until array.length()).firstOrNull { array.optJSONObject(it)?.optString("id") == taskId }
             ?: error("Задача не найдена")
