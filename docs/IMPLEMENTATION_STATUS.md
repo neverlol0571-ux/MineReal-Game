@@ -22,7 +22,7 @@
 - Android CI configured with the required NDK and CMake versions.
 
 ## Not yet verified or not implemented
-- The local memory store and UI integration are included in PR #3; the PR-specific CI validation is pending.
+- The local memory store, dependency-aware planning, and QA evidence integration are included in PR #3; the latest head CI run is queued.
 - The baseline `main` commit built successfully in GitHub Actions (unit tests and ARM64 debug APK assembly). The expanded assistant + memory PR still requires its own CI run before its APK can be considered validated.
 - Runtime inference speed, peak memory, model compatibility, thermal behavior and stop responsiveness have not yet been measured on the target phone.
 - GPU/Vulkan/Adreno acceleration is not enabled; current integration targets the ARM64 CPU backend.
@@ -46,6 +46,12 @@
 - The main workspace screen exposes the inspection report and performs the scan off the UI thread.
 - Added a second static build-readiness preflight for Android debug APK projects. It checks Gradle settings/build files, wrapper, Android plugin, compileSdk, manifest, source files and test folders without executing project scripts. The result is displayed in the project UI; it is not a build and does not claim an APK was produced.
 - Extracted the build-readiness rules into a deterministic pure evaluator and added JVM unit tests for valid Android prerequisites, missing build files and truncated scans. These tests are part of the Android Gradle test source set.
+
+## QA evidence and build preflight
+- QA-role tasks now receive bounded excerpts of relevant root-level source, Gradle and manifest files where available, plus the recursive static BuildReadinessAnalyzer report.
+- The QA prompt explicitly distinguishes static inspection from executing tests or compiling; the agent is instructed not to claim that commands ran.
+- A single queue execution now allows up to 12 task transitions, enough to process the maximum 8-step planner output in one pass, subject to retries and failures.
+- This remains a single-model sequential workflow. Static readiness is not a substitute for Gradle tests or an APK build.
 
 ## Local task planning
 - The selected local model can turn a project goal into a bounded 2–8 step plan with role assignments and prerequisite indices.
