@@ -30,6 +30,19 @@ class ProjectMemoryStoreTest {
         assertFalse(store.delete(MemoryScope.GLOBAL, entry.id))
     }
 
+    @Test fun savingDoesNotOverwriteCorruptedMemoryFile() {
+        val root = Files.createTempDirectory("minereal-memory-corrupt").toFile()
+        val store = ProjectMemoryStore(root)
+        val memoryFile = java.io.File(root, "global.json")
+        val damagedContent = """[{"id":"recoverable-but-truncated""""
+        memoryFile.writeText(damagedContent)
+
+        assertThrows(org.json.JSONException::class.java) {
+            store.save(MemoryScope.GLOBAL, "Новая заметка", "Текст")
+        }
+        assertEquals(damagedContent, memoryFile.readText())
+    }
+
     @Test fun invalidProjectIdsAndOversizedEntriesAreRejected() {
         val store = ProjectMemoryStore(Files.createTempDirectory("minereal-memory-validation").toFile())
         assertThrows(IllegalArgumentException::class.java) {
