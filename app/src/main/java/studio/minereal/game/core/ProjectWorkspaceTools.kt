@@ -33,7 +33,7 @@ class ProjectWorkspaceTools(context: Context, private val repository: WorkspaceR
         val raw = relativePath.trim()
         require(raw.isNotEmpty() && raw.length <= 512) { "Некорректный путь" }
         require(!raw.startsWith("/") && !raw.startsWith("\\") && !raw.contains(':')) { "Нужен относительный путь" }
-        val segments = raw.replace('\\\\', '/').split('/')
+        val segments = raw.replace('\\', '/').split('/')
         require(segments.none { it.isBlank() || it == "." || it == ".." }) { "Путь содержит запрещённый сегмент" }
         var current = root
         segments.forEachIndexed { index, segment ->
