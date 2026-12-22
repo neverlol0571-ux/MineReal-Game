@@ -53,3 +53,9 @@
 - Retryable failures are routed to the engineer role and capped at three total attempts. The task ledger preserves the latest error for UI diagnosis.
 - Added JVM tests for classification categories and diagnostic message bounds.
 - This is a prompt-level repair loop only: it does not execute generated code or claim that a project test/build passed.
+
+## Safer multi-file agent changes
+- Before applying generated file blocks, the executor snapshots all target paths and verifies that the current project state still matches the snapshot.
+- If any individual write fails, it attempts to restore every target path from the pre-change snapshot instead of leaving a known partial batch.
+- Rollback failure is reported explicitly; the retained snapshot remains available for manual recovery.
+- This is best-effort sequential recovery, not an atomic filesystem transaction. A process/device interruption during restore can still require manual recovery.
