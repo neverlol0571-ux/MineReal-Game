@@ -45,17 +45,33 @@ class GenerationCoordinator(
             mutableStatus.value = GenerationStatus(GenerationPhase.FAILED, error = error.message)
             return@withLock Result.failure(error)
         }
+
         mutableStatus.value = GenerationStatus(GenerationPhase.LOADING, "Проверка и загрузка модели")
-        runtime.unload()
+        // Invalidate the coordinator's path before touching native state. If either
+        // unload or load fails, the old path must never be reported as usable.
         loadedPath = null
-        val result = runtime.load(path)
-        result.onSuccess {
+        try {
+            runtime.unload()
+            runtime.load(path).getOrThrow()
             loadedPath = path
             mutableStatus.value = GenerationStatus(GenerationPhase.IDLE, "Модель загружена")
-        }.onFailure {
-            mutableStatus.value = GenerationStatus(GenerationPhase.FAILED, error = it.message)
+            Result.success(Unit)
+        } catch (cancelled: CancellationException) {
+            runCatching { runtime.unload() }
+            mutableStatus.value = GenerationStatus(GenerationPhase.CANCELLED, "Загрузка модели отменена")
+            throw cancelled
+        } catch (error: Throwable) {
+            // A runtime may have allocated native resources before returning failure.
+            // Best-effort cleanup makes a subsequent load a clean retry.
+            loadedPath = null
+            runCatching { runtime.unload() }
+            mutableStatus.value = GenerationStatus(
+                GenerationPhase.FAILED,
+                message = "Не удалось загрузить модель",
+                error = error.message ?: error::class.java.simpleName
+            )
+            Result.failure(error)
         }
-        result
     }
 
     fun stream(sessionId: String, prompt: String, maxTokens: Int = 512, projectId: String? = null): Flow<String> = flow {
@@ -64,6 +80,7 @@ class GenerationCoordinator(
             // generation currently in flight. Clear it even if validation or disk
             // persistence fails before native generation starts.
             activeJob = coroutineContext[Job]
+            var nativeGenerationStarted = false
             try {
                 require(prompt.isNotBlank()) { "Пустой запрос" }
                 require(maxTokens in 1..1024) { "Лимит токенов должен быть от 1 до 1024" }
@@ -72,6 +89,7 @@ class GenerationCoordinator(
                 mutableStatus.value = GenerationStatus(GenerationPhase.GENERATING, "Модель генерирует ответ")
                 val history = conversations.messages(sessionId).takeLast(48)
                 val answer = StringBuilder()
+                nativeGenerationStarted = true
                 runtime.generate(history, maxTokens, projectId).collect { delta ->
                     if (delta.isNotEmpty()) {
                         answer.append(delta)
@@ -81,9 +99,14 @@ class GenerationCoordinator(
                 if (answer.isNotEmpty()) conversations.append(sessionId, "assistant", answer.toString())
                 mutableStatus.value = GenerationStatus(GenerationPhase.COMPLETED, "Ответ сохранён")
             } catch (cancelled: CancellationException) {
+                if (nativeGenerationStarted) runtime.cancel()
                 mutableStatus.value = GenerationStatus(GenerationPhase.CANCELLED, "Генерация остановлена")
                 throw cancelled
             } catch (error: Throwable) {
+                // Invalidate the native transcript after a partial/failed response.
+                // The runtime can then rebuild its context before the next request.
+                if (nativeGenerationStarted) runtime.cancel()
+                if (!runtime.isLoaded) loadedPath = null
                 mutableStatus.value = GenerationStatus(GenerationPhase.FAILED, error.message ?: "Ошибка генерации")
                 throw error
             } finally {
@@ -107,9 +130,12 @@ class GenerationCoordinator(
         // would wait forever for a long generation that it was supposed to stop.
         cancel()
         mutex.withLock {
-            runtime.unload()
-            loadedPath = null
-            mutableStatus.value = GenerationStatus(GenerationPhase.IDLE, "Модель выгружена")
+            try {
+                runtime.unload()
+            } finally {
+                loadedPath = null
+                mutableStatus.value = GenerationStatus(GenerationPhase.IDLE, "Модель выгружена")
+            }
         }
     }
 }
