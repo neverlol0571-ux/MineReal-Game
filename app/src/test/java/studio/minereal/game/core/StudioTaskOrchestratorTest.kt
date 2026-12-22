@@ -108,4 +108,32 @@ class StudioTaskOrchestratorTest {
         assertEquals(damaged, ledger.readText())
     }
 
+    @Test fun failedPrerequisiteFailsDependentTasksInsteadOfLeavingThemBlocked() {
+        val store = StudioTaskOrchestrator(root())
+        val plan = store.enqueuePlan("project_a", listOf(
+            PlannedAgentTask("lead", "Подготовить основу", emptyList()),
+            PlannedAgentTask("qa", "Проверить основу", listOf(0))
+        ))
+        val claimed = store.claimNext("project_a", "lead")!!
+        assertEquals(plan[0].id, claimed.id)
+
+        store.fail(claimed.id, "Ошибка реализации", retry = false)
+
+        val dependent = store.tasks("project_a").first { it.id == plan[1].id }
+        assertEquals(StudioTaskState.FAILED, dependent.state)
+        assertTrue(dependent.error!!.contains("Зависимость"))
+    }
+
+    @Test fun cancelledPrerequisiteFailsDependentTasks() {
+        val store = StudioTaskOrchestrator(root())
+        val plan = store.enqueuePlan("project_a", listOf(
+            PlannedAgentTask("lead", "Подготовить основу", emptyList()),
+            PlannedAgentTask("qa", "Проверить основу", listOf(0))
+        ))
+
+        store.cancel(plan[0].id)
+
+        assertEquals(StudioTaskState.FAILED, store.tasks("project_a").first { it.id == plan[1].id }.state)
+    }
+
 }
