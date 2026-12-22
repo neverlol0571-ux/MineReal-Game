@@ -14,9 +14,10 @@ class LocalTaskExecutionService(
     private val orchestrator: StudioTaskOrchestrator,
     private val conversations: ConversationStore,
     private val generation: GenerationCoordinator,
-    private val workspace: ProjectWorkspaceTools
+    private val workspace: ProjectWorkspaceTools,
+    backups: ProjectFileBackupStore
 ) {
-    private val fileExecutor = AgentWorkspaceExecutor(workspace)
+    private val fileExecutor = AgentWorkspaceExecutor(workspace, backups)
     suspend fun runBatch(projectId: String, maxTasks: Int = 6): TaskBatchResult {
         require(projectId.isNotBlank())
         require(maxTasks in 1..12)
