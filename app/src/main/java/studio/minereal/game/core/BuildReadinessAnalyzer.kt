@@ -27,8 +27,10 @@ class BuildReadinessAnalyzer(private val workspace: ProjectWorkspaceTools) {
         val pending = ArrayDeque<String>()
         pending.add("")
         var truncated = false
-        while (pending.isNotEmpty()) {
+        var visitedDirectories = 0
+        while (pending.isNotEmpty() && visitedDirectories < 64) {
             val dir = pending.removeFirst()
+            visitedDirectories++
             val entries = runCatching { workspace.list(projectId, dir) }.getOrElse {
                 return BuildReadiness("Предварительная проверка не завершена", "Android debug APK", listOf(it.message ?: "Не удалось прочитать проект"), emptyList(), emptyList())
             }
@@ -41,6 +43,7 @@ class BuildReadinessAnalyzer(private val workspace: ProjectWorkspaceTools) {
                 }
             }
         }
+        if (pending.isNotEmpty()) truncated = true
         val paths = files.map { it.path }.toSet()
         val checks = mutableListOf<String>()
         val blockers = mutableListOf<String>()
