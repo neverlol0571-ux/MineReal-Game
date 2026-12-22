@@ -85,8 +85,10 @@ class LocalTaskExecutionService(
                     }
                 }
                 val qaEvidence = if (task.roleId == "qa") {
+                    val readiness = BuildReadinessAnalyzer(workspace).inspect(projectId).render()
+                    val dependencies = ProjectDependencyAnalyzer(workspace).inspect(projectId).render()
                     "\nСТАТИЧЕСКАЯ ПРОВЕРКА РАБОЧЕЙ ОБЛАСТИ (не запускала код и тесты):\n" +
-                        BuildReadinessAnalyzer(workspace).inspect(projectId).render()
+                        readiness + "\n\n" + dependencies
                 } else ""
                 val request = """
                     Ты — ${role.title} внутри MineReal-Game.
