@@ -56,7 +56,8 @@ class UiEvolutionEngineTest {
         assertFalse(engine.shouldRunAutomatic(firstWindow + 2000L))
         assertTrue(engine.shouldRunAutomatic(firstWindow * 2L))
         engine.applyModelProposal(proposal())
-        assertEquals("Aurora Glass", engine.restorePrevious()?.name)
+        assertEquals(UiTheme.DEFAULT, engine.restorePrevious())
         assertEquals(UiTheme.DEFAULT, engine.current())
+        assertEquals("Aurora Glass", engine.history().first().name)
     }
 }
