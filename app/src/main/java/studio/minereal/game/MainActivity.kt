@@ -46,6 +46,14 @@ private fun MineRealApp() {
     val orchestrator = remember { StudioTaskOrchestrator(context) }
     val chats = remember { ConversationStore(context) }
     val config = remember { RuntimeConfig(context) }
+    val providerVault = remember { ProviderKeyVault(context) }
+    val remoteClient = remember { RemoteProviderClient(providerVault) }
+    var apiProvider by remember { mutableStateOf(RemoteProviderSettings.load(context).provider) }
+    var apiBaseUrl by remember { mutableStateOf(RemoteProviderSettings.load(context).baseUrl) }
+    var apiModel by remember { mutableStateOf(RemoteProviderSettings.load(context).model) }
+    var apiKeyInput by remember { mutableStateOf("") }
+    var apiTestBusy by remember { mutableStateOf(false) }
+
     val modelCatalog = remember { ModelCatalog(context) }
     val modelRuntime = remember { LlamaCppModelRuntime(context) }
     val generationCoordinator = remember { GenerationCoordinator(modelCatalog, chats, modelRuntime) }
@@ -418,6 +426,60 @@ private fun MineRealApp() {
                         Switch(checked = networkEnabled, onCheckedChange = { networkEnabled = it; config.allowNetworkTools = it })
                     }
                     Text("Сетевые инструменты по умолчанию выключены. Переключатель пока сохраняет настройку, но сетевой исполнитель не подключён.", color = Color.Gray, fontSize = 11.sp)
+                }
+                }
+                if (selectedTab == "settings") {
+                item {
+                    SectionTitle("ВНЕШНИЕ ИИ API")
+                    Text("Подключение облачных моделей. Ключ хранится зашифрованным в Android Keystore и не попадает в резервные копии проектов.", color = Color.LightGray, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        ApiProvider.values().forEach { provider ->
+                            OutlinedButton(onClick = {
+                                apiProvider = provider
+                                apiBaseUrl = provider.defaultBaseUrl
+                                apiModel = provider.defaultModel
+                                apiKeyInput = ""
+                            }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(4.dp)) {
+                                Text(if (apiProvider == provider) "✓ " + provider.title else provider.title, fontSize = 10.sp)
+                            }
+                        }
+                    }
+                    OutlinedTextField(apiBaseUrl, { apiBaseUrl = it }, Modifier.fillMaxWidth(), label = { Text("HTTPS API URL") }, singleLine = true)
+                    OutlinedTextField(apiModel, { apiModel = it }, Modifier.fillMaxWidth(), label = { Text("Название модели") }, singleLine = true)
+                    OutlinedTextField(apiKeyInput, { apiKeyInput = it }, Modifier.fillMaxWidth(), label = { Text("Новый API-ключ") }, singleLine = true)
+                    Button(onClick = {
+                        runCatching {
+                            RemoteProviderSettings(apiProvider, apiBaseUrl, apiModel).save(context)
+                            providerVault.save(apiProvider, apiKeyInput.trim())
+                            apiKeyInput = ""
+                            notice = "Настройки и ключ сохранены на устройстве"
+                        }.onFailure { notice = it.message ?: "Не удалось сохранить API-ключ" }
+                    }, enabled = apiKeyInput.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Зашифровать и сохранить ключ") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = {
+                            providerVault.delete(apiProvider)
+                            notice = "Ключ удалён с устройства"
+                        }, enabled = providerVault.hasKey(apiProvider), modifier = Modifier.weight(1f)) { Text("Удалить ключ") }
+                        OutlinedButton(onClick = {
+                            runCatching { RemoteProviderSettings(apiProvider, apiBaseUrl, apiModel).save(context) }
+                                .onSuccess { notice = "Параметры API сохранены" }
+                                .onFailure { notice = it.message ?: "Ошибка настроек" }
+                        }, modifier = Modifier.weight(1f)) { Text("Сохранить параметры") }
+                    }
+                    OutlinedButton(onClick = {
+                        apiTestBusy = true
+                        scope.launch {
+                            try {
+                                RemoteProviderSettings(apiProvider, apiBaseUrl, apiModel).save(context)
+                                val result = remoteClient.complete(RemoteProviderSettings(apiProvider, apiBaseUrl, apiModel), "Ответь одним словом: подключение работает.", 32)
+                                notice = result.fold({ "API доступен: " + it.take(100) }, { "Ошибка API: " + (it.message ?: "неизвестная ошибка") })
+                            } finally { apiTestBusy = false }
+                        }
+                    }, enabled = providerVault.hasKey(apiProvider) && !apiTestBusy, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (apiTestBusy) "Проверка соединения…" else "Проверить API-подключение")
+                    }
+                    Text(if (providerVault.hasKey(apiProvider)) "Ключ сохранён (значение скрыто)" else "Ключ для этого провайдера не добавлен", color = Color(0xFFBDB4CA), fontSize = 11.sp)
+                    Text("Проверка отправляет короткий тестовый запрос и может расходовать средства провайдера. Облачный API пока не заменяет локальный чат и не подключён к агентам.", color = Color(0xFFFFC58A), fontSize = 11.sp)
                 }
                 }
                 if (selectedTab == "settings") {
