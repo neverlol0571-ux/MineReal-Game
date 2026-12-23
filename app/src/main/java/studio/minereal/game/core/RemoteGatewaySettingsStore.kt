@@ -32,7 +32,7 @@ class RemoteGatewaySettingsStore(context: Context) : RemoteGatewaySettingsProvid
     private val secretAlias = "minereal_remote_gateway_session_v1"
 
     val enabled: Boolean get() = prefs.getBoolean("enabled", false)
-    val hasSessionToken: Boolean get() = !prefs.getString("session_token_enc", null).isNullOrBlank()
+    val hasSessionToken: Boolean get() = !decryptOrNull(prefs.getString("session_token_enc", null)).isNullOrBlank()
     val baseUrl: String get() = prefs.getString("base_url", "").orEmpty()
     val modelId: String get() = prefs.getString("model_id", "gpt-6.3-astra").orEmpty()
 
