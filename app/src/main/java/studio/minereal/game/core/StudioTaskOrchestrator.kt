@@ -245,7 +245,7 @@ class StudioTaskOrchestrator internal constructor(private val root: File) {
     fun enqueuePlan(projectId: String, plan: List<PlannedAgentTask>): List<StudioTask> {
         require(projectId.isNotBlank()) { "Не указан проект" }
         require(plan.size in 2..8) { "Недопустимый размер плана" }
-        require(plan.any { it.roleId == "qa" }) { "План должен содержать этап проверки качества" }
+        require(plan.any { it.roleId == "tester_functional" || it.roleId == "tester_regression" }) { "План должен содержать этап проверки качества" }
         val now = System.currentTimeMillis()
         val created = ArrayList<StudioTask>(plan.size)
         plan.forEachIndexed { index, item ->
@@ -310,7 +310,7 @@ class StudioTaskOrchestrator internal constructor(private val root: File) {
     }
 
     @Synchronized
-    fun fail(taskId: String, reason: String, retry: Boolean = true, retryRoleId: String = "engineer"): StudioTask {
+    fun fail(taskId: String, reason: String, retry: Boolean = true, retryRoleId: String = "programmer_core"): StudioTask {
         require(residentAgents.any { it.roleId == retryRoleId }) { "Неизвестная роль для повторной попытки" }
         val task = tasks().firstOrNull { it.id == taskId } ?: error("Задача не найдена")
         require(task.state == StudioTaskState.RUNNING) { "Задача не выполняется" }
