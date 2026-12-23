@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -643,7 +644,7 @@ private fun MineRealApp() {
                     InfoCard("Безопасное подключение", "OpenAI sk- ключ хранится только на сервере MineReal Gateway. Здесь вводится отдельный токен доступа к твоему шлюзу; он сохраняется в Android Keystore. Не вставляй сюда OpenAI API key.")
                     OutlinedTextField(gatewayUrl, { gatewayUrl = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("HTTPS-адрес MineReal Gateway") }, placeholder = { Text("https://твой-сервер.example") })
                     OutlinedTextField(gatewayModel, { gatewayModel = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("ID модели на сервере") })
-                    OutlinedTextField(gatewaySessionToken, { gatewaySessionToken = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Токен сессии шлюза") }, placeholder = { Text(if (gatewayTokenSaved) "Токен сохранён · введи новый для замены" else "Токен, выданный MineReal Gateway") })
+                    OutlinedTextField(gatewaySessionToken, { gatewaySessionToken = it }, Modifier.fillMaxWidth(), singleLine = true, visualTransformation = PasswordVisualTransformation(), label = { Text("Токен сессии шлюза") }, placeholder = { Text(if (gatewayTokenSaved) "Токен сохранён · введи новый для замены" else "Токен, выданный MineReal Gateway") })
                     Button(onClick = {
                         runCatching {
                             remoteGatewaySettings.saveConnection(gatewayUrl, gatewayModel, gatewaySessionToken)
