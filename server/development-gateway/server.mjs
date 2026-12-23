@@ -6,6 +6,7 @@ const OPENAI_API_KEY = process.env.OPENAI_API_KEY || "";
 const GATEWAY_TOKEN = process.env.MINEREAL_GATEWAY_TOKEN || "";
 const OPENAI_MODEL = process.env.OPENAI_MODEL || "gpt-6.3-astra";
 const MAX_BODY_BYTES = 64 * 1024;
+const MAX_PROVIDER_RESPONSE_BYTES = 2 * 1024 * 1024;
 const MAX_OUTPUT_TOKENS = 8192;
 const WINDOW_MS = 60_000;
 const MAX_REQUESTS_PER_WINDOW = 20;
@@ -55,6 +56,28 @@ async function readJson(req) {
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
+async function readBoundedJson(response) {
+  if (!response.body) throw new Error("empty_provider_response");
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_PROVIDER_RESPONSE_BYTES) {
+        await reader.cancel();
+        throw new Error("provider_response_too_large");
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return JSON.parse(Buffer.concat(chunks, total).toString("utf8"));
+}
+
 function extractOutputText(response) {
   const pieces = [];
   for (const item of response.output || []) {
@@ -69,6 +92,9 @@ function extractOutputText(response) {
 const server = http.createServer(async (req, res) => {
   if (req.method !== "POST" || req.url !== "/v1/development/generate") {
     return send(res, 404, { error: "not_found" });
+  }
+  if (!String(req.headers["content-type"] || "").toLowerCase().startsWith("application/json")) {
+    return send(res, 415, { error: "json_required" });
   }
 
   const authorization = req.headers.authorization || "";
@@ -90,6 +116,10 @@ const server = http.createServer(async (req, res) => {
       messages.some(item => !["user", "assistant"].includes(item?.role) ||
         typeof item?.content !== "string" || item.content.length > 12_000)) {
     return send(res, 400, { error: "invalid_input_messages" });
+  }
+  if (input.project_id !== null && input.project_id !== undefined &&
+      (typeof input.project_id !== "string" || input.project_id.length > 128)) {
+    return send(res, 400, { error: "invalid_project_id" });
   }
   if (input.model !== OPENAI_MODEL) return send(res, 400, { error: "model_not_allowed" });
   const maxOutput = Number(input.max_output_tokens || 2048);
@@ -114,10 +144,17 @@ const server = http.createServer(async (req, res) => {
       }),
       signal: controller.signal
     });
-    const data = await upstream.json().catch(() => ({}));
+    let data;
+    try {
+      data = await readBoundedJson(upstream);
+    } catch (error) {
+      if (error?.message === "provider_response_too_large") {
+        return send(res, 502, { error: "provider_response_too_large" });
+      }
+      return send(res, 502, { error: "invalid_provider_response" });
+    }
     if (!upstream.ok) {
-      const status = upstream.status === 401 ? 502 :
-        upstream.status === 429 ? 429 : 502;
+      const status = upstream.status === 429 ? 429 : 502;
       return send(res, status, {
         error: upstream.status === 429 ? "provider_rate_or_quota_limit" : "provider_request_failed",
         provider_status: upstream.status
@@ -134,5 +171,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, "127.0.0.1", () => {
-  process.stdout.write(`MineReal development gateway listening on 127.0.0.1:${PORT}\n`);
+  process.stdout.write(`MineReal development gateway listening on 127.0.0.1:${PORT}\\n`);
 });
