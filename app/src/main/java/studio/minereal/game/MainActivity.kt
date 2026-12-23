@@ -323,11 +323,13 @@ private fun MineRealApp() {
                         runCatching {
                             val text = prompt.trim()
                             val role = when {
-                                text.contains("тест", true) || text.contains("провер", true) -> "qa"
-                                text.contains("безопас", true) || text.contains("защит", true) -> "security"
-                                text.contains("архитект", true) || text.contains("структур", true) -> "architect"
-                                text.contains("код", true) || text.contains("реализ", true) || text.contains("добав", true) -> "engineer"
-                                else -> "lead"
+                                text.contains("регресс", true) || text.contains("безопас", true) || text.contains("защит", true) -> "tester_regression"
+                                text.contains("тест", true) || text.contains("провер", true) -> "tester_functional"
+                                text.contains("интерфейс", true) || text.contains("экран", true) || text.contains("дизайн", true) -> "programmer_ui"
+                                text.contains("интеграц", true) || text.contains("хранилищ", true) || text.contains("api", true) -> "programmer_integration"
+                                text.contains("исслед", true) || text.contains("сравн", true) || text.contains("вариант", true) -> "researcher"
+                                text.contains("код", true) || text.contains("реализ", true) || text.contains("добав", true) -> "programmer_core"
+                                else -> "universal"
                             }
                             orchestrator.enqueue(selectedProjectId, text, role)
                         }.onSuccess { notice = "Задача добавлена агенту"; prompt = ""; revision++ }
@@ -632,9 +634,19 @@ private fun MineRealApp() {
                 if (selectedTab == "settings") {
                 item {
                     SectionTitle("АГЕНТЫ И БЕЗОПАСНОСТЬ")
-                    InfoCard("Главный разработчик", "Архитектура, планирование, распределение и приёмка.")
-                    DefaultAgentPlan.resident.forEach { InfoCard(it.title, it.responsibility) }
-                    InfoCard("Два временных слота", "Роли могут назначаться планировщиком после подключения настоящего оркестратора.")
+                    orchestrator.residentAgents.forEach { agent ->
+                        val responsibility = when (agent.roleId) {
+                            "programmer_core" -> "Ядро, алгоритмы, модели данных и основная логика."
+                            "programmer_ui" -> "Compose-интерфейс, состояния экранов, доступность и UX."
+                            "programmer_integration" -> "Интеграции модулей, API, хранилища и миграции."
+                            "universal" -> "Универсальный ведущий помощник: анализ, координация и сведение решений."
+                            "tester_functional" -> "Функциональные, негативные и граничные проверки."
+                            "tester_regression" -> "Регрессия, надёжность, приватность и границы безопасности."
+                            else -> "Исследование доступных материалов проекта и сравнение технических вариантов."
+                        }
+                        InfoCard(agent.title, responsibility)
+                    }
+                    InfoCard("Режим выполнения", "Семь специализированных ролей используют одну загруженную локальную модель и выполняют задачи последовательно; отдельные копии модели не запускаются.")
                     InfoCard("Приватная песочница", workspace.workspacePath())
                     InfoCard("Безопасность", "Проекты находятся в приватной папке приложения. Недоверенный код не запускается; root-доступ и доступ ко всем файлам телефона не запрашиваются.")
                     SectionTitle("ДОЛГОВРЕМЕННАЯ ПАМЯТЬ")
