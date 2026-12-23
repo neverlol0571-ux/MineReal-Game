@@ -100,7 +100,7 @@ class ProjectFileBackupStore(context: Context, private val workspace: ProjectWor
         val file = File(projectFolder(projectId), "$backupId.json")
         if (!file.isFile) return false
         return runCatching {
-            val json = JSONObject(file.readText())
+            val json = readBackupJson(file)
             if (json.getString("projectId") != projectId || json.getString("id") != backupId) return@runCatching false
             val entries = json.getJSONArray("entries")
             if (entries.length() !in 1..12) return@runCatching false
@@ -125,7 +125,7 @@ class ProjectFileBackupStore(context: Context, private val workspace: ProjectWor
         require(backupId.matches(Regex("[A-Za-z0-9-]{1,64}"))) { "Некорректный ID резервной копии" }
         val file = File(projectFolder(projectId), "$backupId.json")
         require(file.isFile) { "Резервная копия не найдена" }
-        val json = JSONObject(file.readText())
+        val json = readBackupJson(file)
         require(json.getString("projectId") == projectId && json.getString("id") == backupId) { "Резервная копия не соответствует проекту" }
         val entries = json.getJSONArray("entries")
         require(entries.length() in 1..12) { "Некорректная резервная копия" }
