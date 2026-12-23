@@ -32,7 +32,7 @@ class GenerationCoordinator(
     private val catalog: ModelCatalog,
     private val conversations: ConversationStore,
     private val runtime: ModelRuntime
-) {
+) : TaskGenerationProvider {
     private val mutex = Mutex()
     private val mutableStatus = MutableStateFlow(GenerationStatus())
     val status: StateFlow<GenerationStatus> = mutableStatus.asStateFlow()
@@ -72,7 +72,7 @@ class GenerationCoordinator(
         }
     }
 
-    fun stream(sessionId: String, prompt: String, maxTokens: Int = 512, projectId: String? = null): Flow<String> = flow {
+    override fun stream(sessionId: String, prompt: String, maxTokens: Int, projectId: String?): Flow<String> = flow {
         mutex.withLock {
             activeJob = coroutineContext[Job]
             var nativeGenerationStarted = false
