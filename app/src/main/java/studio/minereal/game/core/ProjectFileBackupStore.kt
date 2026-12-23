@@ -20,6 +20,8 @@ class ProjectFileBackupStore(context: Context, private val workspace: ProjectWor
     companion object {
         private const val MAX_BACKUPS_PER_PROJECT = 40
         private const val MAX_RESTORABLE_FILE_BYTES = 256 * 1024
+        // 12 entries at 256 KiB can expand when JSON escapes control characters.
+        private const val MAX_BACKUP_FILE_BYTES = 20L * 1024L * 1024L
     }
 
     private fun projectFolder(projectId: String): File {
@@ -32,10 +34,12 @@ class ProjectFileBackupStore(context: Context, private val workspace: ProjectWor
     private fun atomicWrite(target: File, content: String) {
         val parent = target.parentFile ?: error("Не найдена папка резервной копии")
         check(parent.exists() || parent.mkdirs()) { "Не удалось создать папку резервной копии" }
+        val bytes = content.toByteArray(Charsets.UTF_8)
+        require(bytes.size.toLong() <= MAX_BACKUP_FILE_BYTES) { "Резервная копия превышает безопасный лимит 20 МБ" }
         val temp = File(parent, ".${target.name}.${UUID.randomUUID()}.tmp")
         try {
             FileOutputStream(temp).use { stream ->
-                stream.write(content.toByteArray(Charsets.UTF_8))
+                stream.write(bytes)
                 stream.fd.sync()
             }
             try {
@@ -73,11 +77,18 @@ class ProjectFileBackupStore(context: Context, private val workspace: ProjectWor
         return backup
     }
 
+    private fun readBackupJson(file: File): JSONObject {
+        require(file.isFile && file.length() in 1L..MAX_BACKUP_FILE_BYTES) {
+            "Некорректный размер файла резервной копии"
+        }
+        return JSONObject(file.readText(Charsets.UTF_8))
+    }
+
     @Synchronized fun list(projectId: String): List<Backup> {
         val folder = projectFolder(projectId)
         return (folder.listFiles() ?: emptyArray()).filter { it.isFile && it.extension == "json" }
             .mapNotNull { file -> runCatching {
-                val json = JSONObject(file.readText())
+                val json = readBackupJson(file)
                 Backup(json.getString("id"), json.getString("projectId"), json.getJSONArray("entries").length(), json.getLong("createdAt"))
             }.getOrNull() }.filter { it.projectId == projectId }
             .sortedByDescending { it.createdAt }
