@@ -3,6 +3,11 @@ package studio.minereal.game.core
 import android.content.Context
 import java.io.File
 import java.io.IOException
+import java.io.FileOutputStream
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.UUID
 
 data class WorkspaceEntry(val path: String, val directory: Boolean, val sizeBytes: Long)
 
@@ -101,16 +106,31 @@ class ProjectWorkspaceTools(context: Context, private val repository: WorkspaceR
             require(!file.exists() || file.isFile) { "Путь занят папкой" }
             val allowed = setOf("txt", "md", "json", "xml", "kt", "kts", "java", "py", "js", "ts", "html", "css", "gradle", "properties", "yml", "yaml", "toml", "sh", "c", "cpp", "h", "hpp")
             require(file.extension.lowercase() in allowed) { "Тип файла не разрешён для записи" }
-            file.parentFile?.mkdirs()
-            val parent = file.parentFile?.canonicalFile ?: root
+            val requestedParent = file.parentFile ?: root
+            require(requestedParent.mkdirs() || requestedParent.isDirectory) { "Не удалось создать папку назначения" }
+            val parent = requestedParent.canonicalFile
             require(parent.toPath().startsWith(root.toPath())) { "Родительская папка вне проекта" }
-            val temp = File(parent, ".${file.name}.${System.nanoTime()}.tmp")
-            temp.writeText(content, Charsets.UTF_8)
-            if (!temp.renameTo(file)) {
-                temp.delete()
-                throw IOException("Не удалось атомарно сохранить файл")
+            // Re-resolve after creating parent directories to catch symlinks or
+            // path replacement that appeared between the initial validation and write.
+            val checkedTarget = resolve(root, relativePath, true)
+            require(checkedTarget == File(parent, file.name).canonicalFile) { "Путь назначения изменился во время записи" }
+            require(!Files.isSymbolicLink(parent.toPath())) { "Символические ссылки запрещены" }
+            val temp = File(parent, ".${file.name}.${UUID.randomUUID()}.tmp")
+            try {
+                FileOutputStream(temp).use { stream ->
+                    stream.write(content.toByteArray(Charsets.UTF_8))
+                    stream.fd.sync()
+                }
+                try {
+                    Files.move(temp.toPath(), file.toPath(),
+                        StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                } catch (_: AtomicMoveNotSupportedException) {
+                    Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                }
+            } finally {
+                if (temp.exists()) temp.delete()
             }
-            WorkspaceOperationResult(true, "Файл сохранён: ${relativePath}")
+            WorkspaceOperationResult(true, "Файл безопасно сохранён: ${relativePath}")
         } catch (error: Exception) {
             WorkspaceOperationResult(false, error.message ?: "Ошибка записи")
         }

@@ -35,6 +35,9 @@ interface InferenceEngine {
      */
     suspend fun bench(pp: Int, tg: Int, pl: Int, nr: Int = 1): String
 
+    /** Requests cooperative cancellation without unloading the model or blocking. */
+    fun cancelGeneration()
+
     /**
      * Unloads the currently loaded model.
      */

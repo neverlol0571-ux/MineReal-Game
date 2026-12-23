@@ -25,4 +25,19 @@ class TaskFailureDiagnosticsTest {
         val result = TaskFailureClassifier.classify(IllegalStateException("x".repeat(5000)))
         assertEquals(3000, result.message.length)
     }
+
+    @Test fun createsTargetedRecoveryPlanForMalformedFileBlocks() {
+        val result = TaskFailureClassifier.classify(IllegalStateException("Invalid FILE block marker"))
+        val prompt = result.recoveryPrompt()
+        assertTrue(prompt.contains("ПЛАН ВОССТАНОВЛЕНИЯ"))
+        assertTrue(prompt.contains("<<<FILE:"))
+        assertTrue(prompt.contains("Не повторяй прежний подход"))
+    }
+
+    @Test fun unknownFailuresStillReceiveSafeBoundedGuidance() {
+        val result = TaskFailureClassifier.classify(IllegalStateException("unexpected condition"))
+        assertEquals(TaskFailureKind.UNKNOWN, result.kind)
+        assertTrue(result.recoverySteps.isNotEmpty())
+        assertTrue(result.recoveryPrompt().length < 5000)
+    }
 }

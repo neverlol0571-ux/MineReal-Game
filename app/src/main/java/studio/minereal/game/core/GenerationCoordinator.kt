@@ -2,6 +2,7 @@ package studio.minereal.game.core
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -9,6 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -22,9 +24,9 @@ data class GenerationStatus(
 )
 
 /**
- * Coordinates one model context and one active generation. This is deliberately
- * single-flight: multiple concurrent native generations can corrupt or exhaust
- * a small mobile model context.
+ * Coordinates one model context and one active generation. The same mutex protects
+ * model load/unload and generation, so native state cannot be replaced while tokens
+ * are being produced and two collectors cannot enter the native context together.
  */
 class GenerationCoordinator(
     private val catalog: ModelCatalog,
@@ -45,62 +47,94 @@ class GenerationCoordinator(
             mutableStatus.value = GenerationStatus(GenerationPhase.FAILED, error = error.message)
             return@withLock Result.failure(error)
         }
+
         mutableStatus.value = GenerationStatus(GenerationPhase.LOADING, "Проверка и загрузка модели")
-        runtime.unload()
         loadedPath = null
-        val result = runtime.load(path)
-        result.onSuccess {
+        try {
+            runtime.unload()
+            runtime.load(path).getOrThrow()
             loadedPath = path
             mutableStatus.value = GenerationStatus(GenerationPhase.IDLE, "Модель загружена")
-        }.onFailure {
-            mutableStatus.value = GenerationStatus(GenerationPhase.FAILED, error = it.message)
-        }
-        result
-    }
-
-    fun stream(sessionId: String, prompt: String, maxTokens: Int = 512): Flow<String> = flow {
-        activeJob = coroutineContext[Job]
-        require(prompt.isNotBlank()) { "Пустой запрос" }
-        require(maxTokens in 1..4096) { "Недопустимый лимит токенов" }
-        require(runtime.isLoaded && loadedPath != null) { "Сначала загрузите локальную модель" }
-        conversations.append(sessionId, "user", prompt)
-        mutableStatus.value = GenerationStatus(GenerationPhase.GENERATING, "Модель генерирует ответ")
-        val history = conversations.messages(sessionId).takeLast(48)
-        val answer = StringBuilder()
-        try {
-            runtime.generate(history, maxTokens).collect { delta ->
-                if (delta.isNotEmpty()) {
-                    answer.append(delta)
-                    emit(delta)
-                }
-            }
-            if (answer.isNotEmpty()) conversations.append(sessionId, "assistant", answer.toString())
-            mutableStatus.value = GenerationStatus(GenerationPhase.COMPLETED, "Ответ сохранён")
+            Result.success(Unit)
         } catch (cancelled: CancellationException) {
-            mutableStatus.value = GenerationStatus(GenerationPhase.CANCELLED, "Генерация остановлена")
+            cleanupRuntimeNonCancellable()
+            mutableStatus.value = GenerationStatus(GenerationPhase.CANCELLED, "Загрузка модели отменена")
             throw cancelled
         } catch (error: Throwable) {
-            mutableStatus.value = GenerationStatus(GenerationPhase.FAILED, error = error.message ?: "Ошибка генерации")
-            throw error
-        } finally {
-            activeJob = null
+            loadedPath = null
+            cleanupRuntimeNonCancellable()
+            mutableStatus.value = GenerationStatus(
+                GenerationPhase.FAILED,
+                message = "Не удалось загрузить модель",
+                error = error.message ?: error.javaClass.simpleName
+            )
+            Result.failure(error)
+        }
+    }
+
+    fun stream(sessionId: String, prompt: String, maxTokens: Int = 512, projectId: String? = null): Flow<String> = flow {
+        mutex.withLock {
+            activeJob = coroutineContext[Job]
+            var nativeGenerationStarted = false
+            try {
+                require(prompt.isNotBlank()) { "Пустой запрос" }
+                require(maxTokens in 1..1024) { "Лимит токенов должен быть от 1 до 1024" }
+                require(runtime.isLoaded && loadedPath != null) { "Сначала загрузите локальную модель" }
+                conversations.append(sessionId, "user", prompt)
+                mutableStatus.value = GenerationStatus(GenerationPhase.GENERATING, "Модель генерирует ответ")
+                val history = conversations.messages(sessionId).takeLast(48)
+                val answer = StringBuilder()
+                nativeGenerationStarted = true
+                runtime.generate(history, maxTokens, projectId).collect { delta ->
+                    if (delta.isNotEmpty()) {
+                        answer.append(delta)
+                        emit(delta)
+                    }
+                }
+                if (answer.isNotEmpty()) conversations.append(sessionId, "assistant", answer.toString())
+                mutableStatus.value = GenerationStatus(GenerationPhase.COMPLETED, "Ответ сохранён")
+            } catch (cancelled: CancellationException) {
+                if (nativeGenerationStarted) runtime.cancel()
+                mutableStatus.value = GenerationStatus(GenerationPhase.CANCELLED, "Генерация остановлена")
+                throw cancelled
+            } catch (error: Throwable) {
+                if (nativeGenerationStarted) runtime.cancel()
+                if (!runtime.isLoaded) loadedPath = null
+                mutableStatus.value = GenerationStatus(GenerationPhase.FAILED, error.message ?: "Ошибка генерации")
+                throw error
+            } finally {
+                activeJob = null
+            }
         }
     }.catch { error ->
         if (error !is CancellationException) mutableStatus.value =
-            GenerationStatus(GenerationPhase.FAILED, error = error.message ?: "Ошибка генерации")
+            GenerationStatus(GenerationPhase.FAILED, error.message ?: "Ошибка генерации")
         throw error
     }
 
     fun cancel() {
-        runtime.cancel()
+        // Cancel the collector first so it cannot race to a normal completion
+        // after runtime.cancel() releases a suspended native generation.
         activeJob?.cancel()
+        runtime.cancel()
         mutableStatus.value = GenerationStatus(GenerationPhase.CANCELLED, "Запрошена остановка")
     }
 
-    suspend fun unload() = mutex.withLock {
+    suspend fun unload() {
         cancel()
-        runtime.unload()
-        loadedPath = null
-        mutableStatus.value = GenerationStatus(GenerationPhase.IDLE, "Модель выгружена")
+        mutex.withLock {
+            try {
+                runtime.unload()
+            } finally {
+                loadedPath = null
+                mutableStatus.value = GenerationStatus(GenerationPhase.IDLE, "Модель выгружена")
+            }
+        }
+    }
+
+    private suspend fun cleanupRuntimeNonCancellable() {
+        withContext(NonCancellable) {
+            runCatching { runtime.unload() }
+        }
     }
 }

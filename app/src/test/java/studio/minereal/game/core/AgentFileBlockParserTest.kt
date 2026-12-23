@@ -47,6 +47,14 @@ class AgentFileBlockParserTest {
         assertTrue(result.rejected.any { it.contains("общий размер") })
     }
 
+    @Test fun rejectsWholeMixedOutputWhenOneFileBlockIsMalformed() {
+        val input = "<<<FILE: Good.kt>>>\nfun main() = Unit\n<<<END_FILE>>>\n<<<FILE: ../escape.kt>>>\nnope\n<<<END_FILE>>>"
+        val result = parser.parse(input)
+        assertEquals(1, result.files.size)
+        assertEquals(1, result.rejected.size)
+        // The workspace executor uses any parser rejection to reject the whole batch.
+    }
+
     @Test fun reportsStrayClosingMarker() {
         val result = parser.parse("<<<END_FILE>>>")
         assertTrue(result.files.isEmpty())

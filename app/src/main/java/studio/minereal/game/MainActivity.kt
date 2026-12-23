@@ -1,6 +1,7 @@
 package studio.minereal.game
 
 import android.net.Uri
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -12,6 +13,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -25,6 +28,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.collect
 import studio.minereal.game.core.*
+
+private val LocalCardRadius = staticCompositionLocalOf { 16.dp }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -45,11 +50,14 @@ private fun MineRealApp() {
     val buildReadinessAnalyzer = remember { BuildReadinessAnalyzer(workspaceTools) }
     val orchestrator = remember { StudioTaskOrchestrator(context) }
     val chats = remember { ConversationStore(context) }
+    val memoryStore = remember { ProjectMemoryStore(context) }
+    val uiEvolution = remember { UiEvolutionEngine(context) }
+    val uiLayoutEvolution = remember { UiLayoutEvolutionEngine(context) }
     val config = remember { RuntimeConfig(context) }
-    val modelCatalog = remember { ModelCatalog(context) }
+    val modelCatalog = remember { ModelCatalog(context).apply { storageBudgetGb = config.storageBudgetGb } }
     val modelRuntime = remember { LlamaCppModelRuntime(context) }
     val generationCoordinator = remember { GenerationCoordinator(modelCatalog, chats, modelRuntime) }
-    val taskExecution = remember { LocalTaskExecutionService(orchestrator, chats, generationCoordinator, workspaceTools, backupStore) }
+    val taskExecution = remember { LocalTaskExecutionService(orchestrator, chats, generationCoordinator, workspaceTools, backupStore, memoryStore) }
     var selectedTab by remember { mutableStateOf("chat") }
     var generationBusy by remember { mutableStateOf(false) }
     var generatedDraft by remember { mutableStateOf("") }
@@ -66,18 +74,39 @@ private fun MineRealApp() {
     var buildReadinessBusy by remember { mutableStateOf(false) }
     var prompt by remember { mutableStateOf("") }
     var chatInput by remember { mutableStateOf("") }
-    var selectedProjectId by remember { mutableStateOf("") }
-    var selectedChatId by remember { mutableStateOf("") }
+    val uiStatePrefs = remember { context.getSharedPreferences("ui_state", Context.MODE_PRIVATE) }
+    var selectedProjectId by remember { mutableStateOf(uiStatePrefs.getString("selected_project_id", "").orEmpty()) }
+    var selectedChatId by remember { mutableStateOf(uiStatePrefs.getString("selected_chat_id", "").orEmpty()) }
+    var uiTheme by remember { mutableStateOf(runCatching { uiEvolution.current() }.getOrDefault(UiTheme.DEFAULT)) }
+    var uiLayout by remember { mutableStateOf(runCatching { uiLayoutEvolution.current() }.getOrDefault(UiLayoutProfile.DEFAULT)) }
+    var automaticUiEvolution by remember { mutableStateOf(runCatching { uiEvolution.isAutomaticEnabled() }.getOrDefault(true)) }
+    var memoryForProject by remember { mutableStateOf(false) }
+    var memoryTitle by remember { mutableStateOf("") }
+    var memoryContent by remember { mutableStateOf("") }
     var memoryBudget by remember { mutableIntStateOf(config.memoryBudgetGb) }
+    var storageBudget by remember { mutableIntStateOf(config.storageBudgetGb) }
     var targetFps by remember { mutableIntStateOf(config.performanceTargetFps) }
     var networkEnabled by remember { mutableStateOf(config.allowNetworkTools) }
     var notice by remember { mutableStateOf("Локальный режим · сеть выключена") }
     val projects = remember(revision) { workspace.projects() }
     val models = remember(revision) { modelCatalog.models() }
     val decision = remember(snapshot) { AdaptiveResourceGovernor.decide(snapshot, appInForeground = true) }
-    val tasks = remember(revision, selectedProjectId) { orchestrator.tasks(selectedProjectId) }
-    val sessions = remember(revision) { chats.sessions() }
-    val messages = remember(revision, selectedChatId) { chats.messages(selectedChatId) }
+    val tasksResult = remember(revision, selectedProjectId) { runCatching { orchestrator.tasks(selectedProjectId) } }
+    val tasks = tasksResult.getOrDefault(emptyList())
+    val taskLedgerError = tasksResult.exceptionOrNull()?.message
+    val sessionsResult = remember(revision) { runCatching { chats.sessions().filterNot { it.title.startsWith("Внутреннее: UI evolution") } } }
+    val sessions = sessionsResult.getOrDefault(emptyList())
+    val messagesResult = remember(revision, selectedChatId) { runCatching { chats.messages(selectedChatId) } }
+    val messages = messagesResult.getOrDefault(emptyList())
+    val chatStorageError = sessionsResult.exceptionOrNull()?.message ?: messagesResult.exceptionOrNull()?.message
+    val memoriesResult = remember(revision, selectedProjectId, memoryForProject) {
+        runCatching {
+            if (memoryForProject && selectedProjectId.isNotBlank()) memoryStore.list(MemoryScope.PROJECT, selectedProjectId)
+            else if (!memoryForProject) memoryStore.list(MemoryScope.GLOBAL) else emptyList()
+        }
+    }
+    val visibleMemories = memoriesResult.getOrDefault(emptyList())
+    val memoryStorageError = memoriesResult.exceptionOrNull()?.message
     val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) scope.launch {
             notice = withContext(Dispatchers.IO) { modelCatalog.importModel(uri) }
@@ -106,28 +135,55 @@ private fun MineRealApp() {
         if (projects.none { it.id == selectedProjectId }) selectedProjectId = projects.firstOrNull()?.id.orEmpty()
     }
     LaunchedEffect(sessions) {
-        if (selectedChatId.isBlank() && sessions.isNotEmpty()) selectedChatId = sessions.first().id
+        if (sessions.none { it.id == selectedChatId }) selectedChatId = sessions.firstOrNull()?.id.orEmpty()
+    }
+    LaunchedEffect(selectedProjectId) {
+        uiStatePrefs.edit().putString("selected_project_id", selectedProjectId).apply()
+    }
+    LaunchedEffect(selectedChatId) {
+        uiStatePrefs.edit().putString("selected_chat_id", selectedChatId).apply()
     }
 
-    MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFFB69CFF), secondary = Color(0xFFFF9A55), background = Color(0xFF090811), surface = Color(0xFF171522))) {
-        Surface(Modifier.fillMaxSize(), color = Color(0xFF090811)) {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    MaterialTheme(colorScheme = darkColorScheme(primary = themeColor(uiTheme.primary), secondary = themeColor(uiTheme.accent), background = themeColor(uiTheme.background), surface = themeColor(uiTheme.surface))) {
+        CompositionLocalProvider(LocalCardRadius provides uiLayout.cardRadiusDp.dp) {
+        Surface(Modifier.fillMaxSize(), color = themeColor(uiTheme.background)) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(uiLayout.contentPaddingDp.coerceIn(12, 18).dp), verticalArrangement = Arrangement.spacedBy(uiLayout.sectionGapDp.coerceIn(8, 14).dp)) {
                 item {
-                    Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF342052), Color(0xFF171522))), RoundedCornerShape(24.dp)).padding(20.dp)) {
-                        Text("MineReal-Game", fontSize = 27.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                        Text("MineReal_Studio · Local AI Development Studio", color = Color(0xFFD4C8EB), fontSize = 12.sp)
+                    Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(themeColor(uiTheme.gradientStart), themeColor(uiTheme.gradientEnd))), RoundedCornerShape(uiLayout.cardRadiusDp.dp)).padding(if (uiLayout.header == UiLayoutProfile.Header.HERO) 20.dp else 13.dp)) {
+                        Text("MineReal-Game", fontSize = if (uiLayout.header == UiLayoutProfile.Header.HERO) 27.sp else 21.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                        Text("MineReal_Studio · Text AI · Media AI · Game Studio", color = Color(0xFFD4C8EB), fontSize = 12.sp)
                         Spacer(Modifier.height(14.dp))
                         Text("Рабочая среда разработчика", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                         Text("Проекты, архивы, история чатов, настройки ресурсов и каталог локальных моделей.", color = Color(0xFFC7BED5))
                     }
                 }
                 item {
-                    Row(Modifier.fillMaxWidth().background(Color(0xFF171522), RoundedCornerShape(16.dp)).padding(5.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        listOf("chat" to "Чат", "video" to "Видео", "device" to "Нагрузка", "studio" to "Студия", "settings" to "Ещё").forEach { (key, label) ->
-                            val active = selectedTab == key
-                            TextButton(onClick = { selectedTab = key }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 3.dp, vertical = 8.dp)) {
-                                Text(label, color = if (active) Color(0xFFFFA45C) else Color(0xFFBDB4CA), fontSize = 11.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
-                            }
+                    NavigationBar(
+                        modifier = Modifier.fillMaxWidth(),
+                        containerColor = themeColor(uiTheme.surface),
+                        tonalElevation = 0.dp
+                    ) {
+                        listOf(
+                            Triple("chat", "Чат", Icons.Filled.Chat),
+                            Triple("video", "Видео", Icons.Filled.Movie),
+                            Triple("device", "Нагрузка", Icons.Filled.Memory),
+                            Triple("studio", "Студия", Icons.Filled.Code),
+                            Triple("settings", "Настройки", Icons.Filled.Settings)
+                        ).forEach { (key, label, icon) ->
+                            NavigationBarItem(
+                                selected = selectedTab == key,
+                                onClick = { selectedTab = key },
+                                icon = { Icon(icon, contentDescription = label) },
+                                label = { Text(label, fontSize = 10.sp) },
+                                alwaysShowLabel = true,
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = themeColor(uiTheme.accent),
+                                    selectedTextColor = themeColor(uiTheme.accent),
+                                    indicatorColor = themeColor(uiTheme.gradientStart),
+                                    unselectedIconColor = Color(0xFFBDB4CA),
+                                    unselectedTextColor = Color(0xFFBDB4CA)
+                                )
+                            )
                         }
                     }
                 }
@@ -140,15 +196,16 @@ private fun MineRealApp() {
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         MetricCard("Память процесса", "${snapshot.processPssMb} МБ", Modifier.weight(1f))
-                        MetricCard("Нагрев Android", thermalLabel(snapshot.thermalStatus), Modifier.weight(1f))
+                        MetricCard("Температура аккумулятора", snapshot.batteryTemperatureCelsius?.let { String.format(java.util.Locale.US, "%.1f °C", it) } ?: "Нет данных", Modifier.weight(1f))
                     }
-                    InfoCard("Адаптивный режим: ${decision.mode}", "${decision.reason}. Параллельных агентов: ${decision.maxConcurrentAgents}; лимит ответа: ${decision.generationTokenLimit} токенов.")
+                    InfoCard("Адаптивный режим: ${decision.mode}", "${decision.reason}. Уровень thermal status Android: ${snapshot.thermalStatus.takeIf { it >= 0 }?.let { "$it/6" } ?: "недоступен"}. Параллельных агентов: ${decision.maxConcurrentAgents}; лимит ответа: ${decision.generationTokenLimit} токенов.")
                     Text("Мониторинг только читает телеметрию. Бюджет ОЗУ и FPS — целевые настройки, а не резервирование или гарантия.", color = Color.Gray, fontSize = 11.sp)
                 }
                 }
                 if (selectedTab == "studio") {
                 item {
-                    SectionTitle("ПРОЕКТЫ И АРХИВЫ")
+                    SectionTitle("GAME STUDIO · ПРОЕКТЫ И АРХИВЫ")
+                    InfoCard("Среда разработки", "Создание и развитие игр, Android-приложений, сайтов и Telegram-ботов. Проекты, файлы и задачи хранятся локально в приватной рабочей области.")
                     OutlinedTextField(projectName, { projectName = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Название проекта") })
                     Button(onClick = { workspace.createProject(projectName); projectName = ""; revision++ }, modifier = Modifier.fillMaxWidth()) { Text("Создать проект") }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -252,23 +309,28 @@ private fun MineRealApp() {
                                 dismissButton = { TextButton(onClick = { rollbackCandidate = null }) { Text("Отмена") } }
                             )
                         }
-                        Text("Редактор работает только внутри приватной папки выбранного проекта. Лимит записи — 256 КБ за файл.", color = Color.Gray, fontSize = 11.sp)
+                        Text("Game Studio: проекты приложений, игр, сайтов и ботов. Редактор работает только внутри приватной папки выбранного проекта. Лимит записи — 256 КБ за файл.", color = Color.Gray, fontSize = 11.sp)
                     } else InfoCard("Сначала выбери проект", "Файловая среда привязана к выбранному проекту.")
                 }
                 }
                 if (selectedTab == "studio") {
                 item {
                     SectionTitle("ЗАДАЧИ И АГЕНТЫ ПРОЕКТА")
+                    taskLedgerError?.let { InfoCard("Очередь задач недоступна", "$it. Исходный файл не перезаписывался; сначала восстанови данные очереди.") }
+                    orchestrator.eventLogWarning?.let { InfoCard("Журнал событий недоступен", "Сами задачи сохранены. Диагностический журнал: $it") }
                     OutlinedTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), minLines = 3, label = { Text("Задача для ИИ-разработчика") }, placeholder = { Text("Опиши приложение, игру или бота...") })
                     Button(onClick = {
                         runCatching {
                             val text = prompt.trim()
                             val role = when {
-                                text.contains("тест", true) || text.contains("провер", true) -> "qa"
-                                text.contains("безопас", true) || text.contains("защит", true) -> "security"
-                                text.contains("архитект", true) || text.contains("структур", true) -> "architect"
-                                text.contains("код", true) || text.contains("реализ", true) || text.contains("добав", true) -> "engineer"
-                                else -> "lead"
+                                text.contains("регресс", true) || text.contains("безопас", true) || text.contains("защит", true) -> "tester_regression"
+                                text.contains("тест", true) || text.contains("провер", true) -> "tester_functional"
+                                text.contains("интерфейс", true) || text.contains("экран", true) || text.contains("дизайн", true) -> "programmer_ui"
+                                text.contains("интеграц", true) || text.contains("хранилищ", true) || text.contains("api", true) -> "programmer_integration"
+                                text.contains("исслед", true) || text.contains("сравн", true) || text.contains("вариант", true) -> "researcher"
+                                text.contains("архитект", true) || text.contains("структур", true) -> "programmer_core"
+                                text.contains("код", true) || text.contains("реализ", true) || text.contains("добав", true) -> "programmer_core"
+                                else -> "universal"
                             }
                             orchestrator.enqueue(selectedProjectId, text, role)
                         }.onSuccess { notice = "Задача добавлена агенту"; prompt = ""; revision++ }
@@ -284,7 +346,29 @@ private fun MineRealApp() {
                                     if (!generationCoordinator.isLoaded(config.selectedModelPath)) {
                                         generationCoordinator.loadSelected(config.selectedModelPath).getOrThrow()
                                     }
-                                    val result = taskExecution.runBatch(selectedProjectId, 6)
+                                    val planned = taskExecution.planAndQueue(selectedProjectId, prompt.trim())
+                                    notice = "План создан: ${planned.size} этапа; зависимости сохранены"
+                                    prompt = ""
+                                    revision++
+                                } catch (error: Throwable) {
+                                    notice = error.message ?: "Не удалось создать план"
+                                } finally { generationBusy = false }
+                            }
+                        }
+                    }, enabled = selectedProjectId.isNotBlank() && prompt.isNotBlank() && !generationBusy, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (generationBusy) "Планирование…" else "Составить план разработки ИИ")
+                    }
+                    Button(onClick = {
+                        if (!config.selectedModelIsValid(modelCatalog)) {
+                            notice = "Сначала импортируй и выбери GGUF-модель"
+                        } else {
+                            generationBusy = true
+                            scope.launch {
+                                try {
+                                    if (!generationCoordinator.isLoaded(config.selectedModelPath)) {
+                                        generationCoordinator.loadSelected(config.selectedModelPath).getOrThrow()
+                                    }
+                                    val result = taskExecution.runBatch(selectedProjectId, 12)
                                     notice = "Готово: ${result.completed}; ошибок: ${result.failed}; осталось: ${result.remaining}"
                                     workspaceEntries = withContext(Dispatchers.IO) { workspaceTools.list(selectedProjectId) }
                                     revision++
@@ -308,8 +392,8 @@ private fun MineRealApp() {
 
                 if (selectedTab == "video") {
                     item {
-                        SectionTitle("ГЕНЕРАЦИЯ ВИДЕО")
-                        InfoCard("Отдельная модель для видео", "Для генерации видео нужна специализированная видеомодель и отдельный runtime. Текущий движок llama.cpp загружает текстовые GGUF-модели и не умеет создавать видео.")
+                        SectionTitle("МЕДИА · ИЗОБРАЖЕНИЯ И ВИДЕО")
+                        InfoCard("Отдельный мультимодальный ИИ", "Целевой режим будет включать анализ изображений, создание изображений и генерацию видео. Для этого нужны отдельные совместимые модели и runtime; текущая текстовая GGUF-модель llama.cpp эти задачи не выполняет.")
                         InfoCard("Качество и устройство", "Качественная генерация видео обычно требует очень больших моделей, значительной видеопамяти и специализированного GPU-стека. На телефоне локальный запуск может быть недоступен или крайне медленным; проверка совместимости будет обязательной.")
                         InfoCard("Переключение режимов", "Видеорежим будет выгружать текстовую модель перед загрузкой совместимой видеомодели, чтобы не держать обе тяжёлые модели в памяти одновременно. Сейчас видеомодуль ещё не подключён — кнопка генерации не будет имитировать готовый результат.")
                         Text("Сеть выключена по умолчанию. Облачный видеосервис можно будет подключать только отдельным явным переключателем; локальный режим останется доступен.", color = Color(0xFFFFC58A), fontSize = 11.sp)
@@ -317,10 +401,12 @@ private fun MineRealApp() {
                 }
                 if (selectedTab == "chat") {
                 item {
-                    SectionTitle("ЛОКАЛЬНЫЕ ЧАТЫ")
+                    SectionTitle("ТЕКСТОВЫЙ ИИ · ЛОКАЛЬНЫЕ ЧАТЫ")
+                    InfoCard("Локальный текстовый помощник", "Отвечает на сообщения через выбранную GGUF-модель. История чатов и заметки сохраняются на устройстве.")
+                    chatStorageError?.let { InfoCard("Проблема с историей чатов", "$it. Повреждённые файлы не перезаписывались; проверь хранилище перед дальнейшими изменениями.") }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { val chat = chats.createSession(); selectedChatId = chat.id; revision++ }, modifier = Modifier.weight(1f)) { Text("Новый чат") }
-                        OutlinedButton(onClick = { if (selectedChatId.isNotBlank()) { chats.append(selectedChatId, "system", "Чат сохранён локально."); revision++ } }, enabled = selectedChatId.isNotBlank(), modifier = Modifier.weight(1f)) { Text("Сохранить отметку") }
+                        Button(onClick = { runCatching { chats.createSession() }.onSuccess { selectedChatId = it.id; revision++ }.onFailure { notice = it.message ?: "Не удалось создать чат" } }, modifier = Modifier.weight(1f)) { Text("Новый чат") }
+                        OutlinedButton(onClick = { if (selectedChatId.isNotBlank()) runCatching { chats.append(selectedChatId, "system", "Чат сохранён локально.") }.onSuccess { revision++ }.onFailure { notice = it.message ?: "Не удалось сохранить отметку" } }, enabled = selectedChatId.isNotBlank(), modifier = Modifier.weight(1f)) { Text("Сохранить отметку") }
                     }
                     sessions.forEach { session ->
                         TextButton(onClick = { selectedChatId = session.id; revision++ }) { Text((if (session.id == selectedChatId) "● " else "○ ") + session.title, color = Color.White) }
@@ -329,7 +415,11 @@ private fun MineRealApp() {
                     OutlinedTextField(chatInput, { chatInput = it }, Modifier.fillMaxWidth(), minLines = 2, label = { Text("Сообщение") })
                     if (generatedDraft.isNotBlank()) InfoCard(if (generationBusy) "Ответ генерируется…" else "Последний ответ", generatedDraft)
                     Button(onClick = {
-                        val targetChat = if (selectedChatId.isBlank()) chats.createSession().id else selectedChatId
+                        val targetChatResult = runCatching { if (selectedChatId.isBlank()) chats.createSession().id else selectedChatId }
+                        if (targetChatResult.isFailure) {
+                            notice = targetChatResult.exceptionOrNull()?.message ?: "Не удалось открыть чат"
+                        } else {
+                        val targetChat = targetChatResult.getOrThrow()
                         selectedChatId = targetChat
                         val userPrompt = chatInput.trim()
                         chatInput = ""
@@ -341,16 +431,50 @@ private fun MineRealApp() {
                                     val loadResult = generationCoordinator.loadSelected(config.selectedModelPath)
                                     loadResult.getOrThrow()
                                 }
-                                generationCoordinator.stream(targetChat, userPrompt, 512).collect { piece ->
+                                generationCoordinator.stream(targetChat, userPrompt, 512, selectedProjectId).collect { piece ->
                                     generatedDraft += piece
                                 }
                                 notice = "Ответ локальной модели сохранён"
+                                if (uiEvolution.shouldRunAutomatic()) {
+                                    uiEvolution.markAutomaticAttempt()
+                                    var themeUpdated = false
+                                    var layoutUpdated = false
+                                    try {
+                                        val internalChat = chats.createSession("Внутреннее: UI evolution")
+                                        val themeProposal = StringBuilder()
+                                        generationCoordinator.stream(internalChat.id, uiEvolution.modelPrompt(), 420, selectedProjectId).collect { themeProposal.append(it) }
+                                        uiTheme = uiEvolution.applyModelProposal(themeProposal.toString())
+                                        themeUpdated = true
+                                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Throwable) {
+                                        // A failed theme proposal must not prevent a layout proposal.
+                                    }
+                                    try {
+                                        val layoutChat = chats.createSession("Внутреннее: UI layout evolution")
+                                        val layoutProposal = StringBuilder()
+                                        generationCoordinator.stream(layoutChat.id, uiLayoutEvolution.modelPrompt(), 180, selectedProjectId).collect { layoutProposal.append(it) }
+                                        uiLayout = uiLayoutEvolution.applyModelProposal(layoutProposal.toString())
+                                        layoutUpdated = true
+                                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Throwable) {
+                                        // Keep the last valid layout when the model returns an invalid proposal.
+                                    }
+                                    notice = when {
+                                        themeUpdated && layoutUpdated -> "ИИ обновил тему «${uiTheme.name}» и компоновку «${uiLayout.name}»"
+                                        themeUpdated -> "ИИ обновил тему «${uiTheme.name}»; компоновка оставлена без изменений"
+                                        layoutUpdated -> "ИИ обновил компоновку «${uiLayout.name}»; тема оставлена без изменений"
+                                        else -> "Ответ готов; дизайн остался прежним — предложения не прошли проверку"
+                                    }
+                                }
                                 revision++
                             } catch (error: Throwable) {
                                 notice = error.message ?: "Ошибка локальной генерации"
                             } finally {
                                 generationBusy = false
                             }
+                        }
                         }
                     }, enabled = chatInput.isNotBlank() && !generationBusy && config.selectedModelIsValid(modelCatalog), modifier = Modifier.fillMaxWidth()) {
                         Text(if (generationBusy) "Генерация…" else "Отправить локальной модели")
@@ -362,7 +486,7 @@ private fun MineRealApp() {
                 if (selectedTab == "settings") {
                 item {
                     SectionTitle("ЛОКАЛЬНАЯ МОДЕЛЬ")
-                    InfoCard("Импорт GGUF", "Файл копируется в приватное хранилище приложения, вычисляется SHA-256. Импорт не означает, что модель уже может запускаться.")
+                    InfoCard("Импорт GGUF", "Файл копируется в приватное хранилище приложения и проверяется по заголовку с вычислением SHA-256. В списке моделей повторно читается только заголовок, чтобы не сканировать многогигабайтные файлы.")
                     Button(onClick = { modelPicker.launch(arrayOf("application/octet-stream", "*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("Импортировать файл модели") }
                     if (models.isEmpty()) InfoCard("Каталог пуст", "Импортируй GGUF-файл, чтобы добавить модель в локальный каталог.")
                     models.forEach { model ->
@@ -370,9 +494,21 @@ private fun MineRealApp() {
                         Surface(color = if (selected) Color(0xFF302448) else Color(0xFF171522), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(12.dp)) {
                                 Text(model.name, color = Color.White, fontWeight = FontWeight.SemiBold)
-                                Text("${model.sizeBytes / (1024 * 1024)} МБ · SHA-256 ${model.sha256.take(16)}…", color = Color.LightGray, fontSize = 11.sp)
+                                Text("${model.sizeBytes / (1024 * 1024)} МБ · ${if (model.validation.valid) "заголовок GGUF проверен · SHA-256 рассчитан при импорте" else "проверка не пройдена"}", color = Color.LightGray, fontSize = 11.sp)
+                                val loadAdvice = ModelLoadAdvisor.assess(
+                                    model.sizeBytes,
+                                    snapshot.availableRamMb,
+                                    snapshot.lowMemory,
+                                    snapshot.thermalStatus
+                                )
+                                Text(loadAdvice.message, color = when (loadAdvice.risk) {
+                                    ModelLoadRisk.HIGH, ModelLoadRisk.DEFER -> Color(0xFFFFA0A0)
+                                    ModelLoadRisk.ELEVATED -> Color(0xFFFFC58A)
+                                    else -> Color(0xFFBDB4CA)
+                                }, fontSize = 11.sp)
+                                if (!model.validation.valid) Text(model.validation.reason, color = Color(0xFFFFA0A0), fontSize = 11.sp)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(onClick = { config.selectedModelPath = model.path; revision++ }, modifier = Modifier.weight(1f)) { Text(if (selected) "Выбрана" else "Выбрать") }
+                                    OutlinedButton(onClick = { config.selectedModelPath = model.path; revision++ }, enabled = model.validation.valid, modifier = Modifier.weight(1f)) { Text(if (selected) "Выбрана" else "Выбрать") }
                                     OutlinedButton(onClick = {
                                         if (modelCatalog.delete(model.path)) {
                                             if (config.selectedModelPath == model.path) config.selectedModelPath = ""
@@ -384,7 +520,7 @@ private fun MineRealApp() {
                             }
                         }
                     }
-                    InfoCard("Выбранная модель", if (config.selectedModelIsValid(modelCatalog)) models.first { it.path == config.selectedModelPath }.name else "Модель не выбрана")
+                    InfoCard("Выбранная модель", models.firstOrNull { it.path == config.selectedModelPath && it.validation.valid }?.name ?: "Модель не выбрана или не прошла проверку GGUF")
                     Button(onClick = {
                         generationBusy = true
                         scope.launch {
@@ -402,17 +538,93 @@ private fun MineRealApp() {
                 }
                 if (selectedTab == "settings") {
                 item {
+                    SectionTitle("САМООБНОВЛЯЮЩИЙСЯ ДИЗАЙН")
+                    InfoCard("Текущая тема: ${uiTheme.name}", "Локальная модель может самостоятельно предлагать новые цветовые системы и градиенты. Изменения применяются только после проверки контраста.")
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Автоматически улучшать интерфейс", color = Color.White)
+                            Text("Тема и компоновка · не чаще раза в 12 часов после обычного ответа ИИ", color = Color.Gray, fontSize = 11.sp)
+                        }
+                        Switch(checked = automaticUiEvolution, onCheckedChange = { enabled ->
+                            runCatching { uiEvolution.setAutomaticEnabled(enabled) }
+                                .onSuccess { automaticUiEvolution = enabled; notice = "Автоулучшение интерфейса обновлено" }
+                                .onFailure { notice = it.message ?: "Не удалось сохранить настройку автоулучшения" }
+                        })
+                    }
+                    OutlinedButton(onClick = {
+                        runCatching { uiEvolution.restorePrevious() }
+                            .onSuccess { previous -> if (previous != null) { uiTheme = previous; notice = "Предыдущая тема восстановлена" } else notice = "История тем пуста" }
+                            .onFailure { notice = it.message ?: "Не удалось восстановить тему" }
+                    }, enabled = runCatching { uiEvolution.history().isNotEmpty() }.getOrDefault(false), modifier = Modifier.fillMaxWidth()) {
+                        Text("Вернуть предыдущий дизайн")
+                    }
+                    Text("ИИ постепенно меняет цвета и компоновку только через проверенные параметры. Он не переписывает экраны, логику приложения и не запускает сгенерированный код.", color = Color(0xFFFFC58A), fontSize = 11.sp)
+                    Divider(color = Color(0xFF40364F))
+                    SectionTitle("ЭВОЛЮЦИЯ КОМПОНОВКИ")
+                    InfoCard("Профиль: ${uiLayout.name}", "Плотность: ${uiLayout.density}; заголовок: ${uiLayout.header}; форма карточек: ${uiLayout.cardShape}. Используются только заранее проверенные пресеты.")
+                    Button(onClick = {
+                        if (!config.selectedModelIsValid(modelCatalog)) {
+                            notice = "Сначала импортируй и выбери GGUF-модель"
+                        } else if (!generationBusy) {
+                            generationBusy = true
+                            scope.launch {
+                                try {
+                                    if (!generationCoordinator.isLoaded(config.selectedModelPath)) {
+                                        generationCoordinator.loadSelected(config.selectedModelPath).getOrThrow()
+                                    }
+                                    val session = chats.createSession("Внутреннее: UI layout evolution")
+                                    val output = StringBuilder()
+                                    generationCoordinator.stream(session.id, uiLayoutEvolution.modelPrompt(), 180, selectedProjectId).collect { output.append(it) }
+                                    uiLayout = uiLayoutEvolution.applyModelProposal(output.toString())
+                                    notice = "Компоновка обновлена: ${uiLayout.name}"
+                                } catch (error: Throwable) {
+                                    notice = error.message ?: "Не удалось обновить компоновку"
+                                } finally { generationBusy = false }
+                            }
+                        }
+                    }, enabled = !generationBusy, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (generationBusy) "Модель работает…" else "Попросить ИИ изменить компоновку")
+                    }
+                    OutlinedButton(onClick = {
+                        runCatching { uiLayoutEvolution.restorePrevious() }
+                            .onSuccess { previous -> if (previous != null) { uiLayout = previous; notice = "Предыдущая компоновка восстановлена" } else notice = "История компоновки пуста" }
+                            .onFailure { notice = it.message ?: "Не удалось восстановить компоновку" }
+                    }, enabled = runCatching { uiLayoutEvolution.history().isNotEmpty() }.getOrDefault(false), modifier = Modifier.fillMaxWidth()) {
+                        Text("Откатить компоновку")
+                    }
+                    Text("Автоматическая и ручная эволюция используют только плотность, стиль заголовка и форму карточек. Произвольный Compose-код не генерируется и не выполняется.", color = Color(0xFFFFC58A), fontSize = 11.sp)
+                }
+                }
+                if (selectedTab == "settings") {
+                item {
                     SectionTitle("РЕСУРСЫ И СЕТЬ")
                     InfoCard("Бюджет памяти: $memoryBudget ГБ", "Целевое ограничение планировщика. Android может завершить или ограничить процесс.")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { memoryBudget = (memoryBudget - 1).coerceAtLeast(4); config.memoryBudgetGb = memoryBudget }) { Text("−") }
-                        OutlinedButton(onClick = { memoryBudget = (memoryBudget + 1).coerceAtMost(8); config.memoryBudgetGb = memoryBudget }) { Text("+") }
+                        OutlinedButton(onClick = { memoryBudget = (memoryBudget - 1).coerceAtLeast(4) }) { Text("−") }
+                        OutlinedButton(onClick = { memoryBudget = (memoryBudget + 1).coerceAtMost(8) }) { Text("+") }
+                    }
+                    InfoCard("Хранилище моделей: $storageBudget ГБ", "Лимит размера локального каталога GGUF-моделей. Занято сейчас: ${modelCatalog.usedBytes() / (1024L * 1024L * 1024L)} ГБ.")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { storageBudget = (storageBudget - 1).coerceAtLeast(4) }) { Text("−1 ГБ") }
+                        OutlinedButton(onClick = { storageBudget = (storageBudget + 1).coerceAtMost(128) }) { Text("+1 ГБ") }
                     }
                     InfoCard("Цель производительности: $targetFps FPS", "Это цель адаптации, не гарантия фактической частоты кадров.")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { targetFps = (targetFps - 5).coerceAtLeast(15); config.performanceTargetFps = targetFps }) { Text("−5") }
-                        OutlinedButton(onClick = { targetFps = (targetFps + 5).coerceAtMost(60); config.performanceTargetFps = targetFps }) { Text("+5") }
+                        OutlinedButton(onClick = { targetFps = (targetFps - 5).coerceAtLeast(15) }) { Text("−5") }
+                        OutlinedButton(onClick = { targetFps = (targetFps + 5).coerceAtMost(60) }) { Text("+5") }
                     }
+                    Button(onClick = {
+                        runCatching {
+                            config.memoryBudgetGb = memoryBudget
+                            config.storageBudgetGb = storageBudget
+                            config.performanceTargetFps = targetFps
+                            modelCatalog.storageBudgetGb = storageBudget
+                            check(config.memoryBudgetGb == memoryBudget && config.storageBudgetGb == storageBudget && config.performanceTargetFps == targetFps) { "Настройки не подтвердились при чтении" }
+                        }.onSuccess {
+                            notice = "Применено: ОЗУ ${config.memoryBudgetGb} ГБ · модели ${config.storageBudgetGb} ГБ · цель ${config.performanceTargetFps} FPS"
+                        }.onFailure { notice = it.message ?: "Не удалось применить настройки" }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Подтвердить и применить настройки") }
+                    Text("Сохранено: ОЗУ ${config.memoryBudgetGb} ГБ · хранилище моделей ${config.storageBudgetGb} ГБ · ${config.performanceTargetFps} FPS. ОЗУ — мягкий бюджет планировщика; лимит хранилища применяется при импорте GGUF.", color = Color(0xFFBDB4CA), fontSize = 11.sp)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Разрешить сетевые инструменты", color = Color.White)
                         Switch(checked = networkEnabled, onCheckedChange = { networkEnabled = it; config.allowNetworkTools = it })
@@ -423,11 +635,66 @@ private fun MineRealApp() {
                 if (selectedTab == "settings") {
                 item {
                     SectionTitle("АГЕНТЫ И БЕЗОПАСНОСТЬ")
-                    InfoCard("Главный разработчик", "Архитектура, планирование, распределение и приёмка.")
-                    DefaultAgentPlan.resident.forEach { InfoCard(it.title, it.responsibility) }
-                    InfoCard("Два временных слота", "Роли могут назначаться планировщиком после подключения настоящего оркестратора.")
+                    orchestrator.residentAgents.forEach { agent ->
+                        val responsibility = when (agent.roleId) {
+                            "programmer_core" -> "Ядро, алгоритмы, модели данных и основная логика."
+                            "programmer_ui" -> "Compose-интерфейс, состояния экранов, доступность и UX."
+                            "programmer_integration" -> "Интеграции модулей, API, хранилища и миграции."
+                            "universal" -> "Универсальный ведущий помощник: анализ, координация и сведение решений."
+                            "tester_functional" -> "Функциональные, негативные и граничные проверки."
+                            "tester_regression" -> "Регрессия, надёжность, приватность и границы безопасности."
+                            else -> "Исследование доступных материалов проекта и сравнение технических вариантов."
+                        }
+                        InfoCard(agent.title, responsibility)
+                    }
+                    InfoCard("Режим выполнения", "Семь специализированных ролей используют одну загруженную локальную модель и выполняют задачи последовательно; отдельные копии модели не запускаются.")
                     InfoCard("Приватная песочница", workspace.workspacePath())
                     InfoCard("Безопасность", "Проекты находятся в приватной папке приложения. Недоверенный код не запускается; root-доступ и доступ ко всем файлам телефона не запрашиваются.")
+                    SectionTitle("ДОЛГОВРЕМЕННАЯ ПАМЯТЬ")
+                    Text("Глобальные заметки доступны обычному помощнику во всех чатах. Память проекта передаётся только агентам выбранного проекта.", color = Color(0xFFBDB4CA), fontSize = 11.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = !memoryForProject, onClick = { memoryForProject = false }, label = { Text("Глобальная") })
+                        FilterChip(selected = memoryForProject, onClick = { memoryForProject = true }, enabled = selectedProjectId.isNotBlank(), label = { Text("Проект") })
+                    }
+                    OutlinedTextField(memoryTitle, { memoryTitle = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Название заметки") })
+                    OutlinedTextField(memoryContent, { memoryContent = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("Что ИИ должен помнить") })
+                    Button(onClick = {
+                        runCatching {
+                            memoryStore.save(
+                                if (memoryForProject) MemoryScope.PROJECT else MemoryScope.GLOBAL,
+                                memoryTitle, memoryContent,
+                                if (memoryForProject) selectedProjectId else null
+                            )
+                        }.onSuccess {
+                            memoryTitle = ""
+                            memoryContent = ""
+                            notice = "Заметка сохранена локально"
+                            revision++
+                        }.onFailure { notice = it.message ?: "Не удалось сохранить заметку" }
+                    }, enabled = memoryTitle.isNotBlank() && memoryContent.isNotBlank() &&
+                        (!memoryForProject || selectedProjectId.isNotBlank()), modifier = Modifier.fillMaxWidth()) {
+                        Text("Сохранить заметку")
+                    }
+                    if (memoryStorageError != null) {
+                        InfoCard("Не удалось прочитать файл памяти", "$memoryStorageError. Существующий файл не изменён. Проверь резервную копию или восстанови данные перед повторным сохранением.")
+                    } else if (visibleMemories.isEmpty()) {
+                        InfoCard("Память пока пуста", if (memoryForProject) "Выбери проект и добавь заметку, относящуюся только к нему." else "Добавь глобальные сведения, которые должны учитываться в разных чатах.")
+                    }
+                    visibleMemories.forEach { entry ->
+                        Surface(color = Color(0xFF171522), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(12.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(entry.title, color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                    TextButton(onClick = {
+                                        memoryStore.delete(entry.scope, entry.id, entry.projectId)
+                                        revision++
+                                        notice = "Заметка удалена"
+                                    }) { Text("Удалить") }
+                                }
+                                Text(entry.content, color = Color.LightGray, fontSize = 12.sp)
+                            }
+                        }
+                    }
                     InfoCard("Состояние", notice)
                     Text("Версия 0.4.0 · Локальные агенты, проекты, редактор файлов и модели", color = Color.Gray, fontSize = 11.sp, modifier = Modifier.padding(vertical = 12.dp))
                 }
@@ -435,33 +702,25 @@ private fun MineRealApp() {
 
             }
         }
+        }
     }
 }
 
-private fun thermalLabel(status: Int): String = when (status) {
-    0 -> "Норма"
-    1 -> "Незначительный"
-    2 -> "Умеренный"
-    3 -> "Сильный"
-    4 -> "Критический"
-    5 -> "Аварийный"
-    6 -> "Выключение"
-    else -> "Нет данных"
-}
+private fun themeColor(hex: String): Color = Color(android.graphics.Color.parseColor(hex))
 
 @Composable private fun SectionTitle(text: String) {
-    Text(text, color = Color(0xFFB69CFF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+    Text(text, color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
 }
 @Composable private fun MetricCard(title: String, value: String, modifier: Modifier = Modifier) {
-    Column(modifier.background(Color(0xFF171522), RoundedCornerShape(16.dp)).padding(14.dp)) {
+    Column(modifier.background(Color(0xFF171522), RoundedCornerShape(LocalCardRadius.current)).padding(14.dp)) {
         Text(title, color = Color.Gray, fontSize = 11.sp)
         Spacer(Modifier.height(5.dp))
         Text(value, color = Color.White, fontWeight = FontWeight.SemiBold)
     }
 }
 @Composable private fun InfoCard(title: String, description: String) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(Color(0xFF171522), RoundedCornerShape(14.dp)).padding(14.dp)) {
-        Text(title, color = Color.White, fontWeight = FontWeight.SemiBold)
-        Text(description, color = Color.LightGray, fontSize = 12.sp)
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(LocalCardRadius.current)).padding(horizontal = 13.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        Text(description, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f), fontSize = 11.sp, lineHeight = 17.sp)
     }
 }
