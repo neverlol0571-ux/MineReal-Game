@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.collect
 data class TaskBatchResult(val completed: Int, val failed: Int, val remaining: Int)
 
 /**
- * Runs queued project tasks through the one loaded local model context.
+ * Runs queued project tasks through the selected generation provider (local GGUF or remote gateway).
  * Agent roles are bounded prompt profiles, not separate model processes.
  * Explicit generated FILE blocks are applied through bounded workspace tools.
  * Generated code is never executed and no build is claimed.
@@ -19,7 +19,7 @@ class LocalTaskExecutionService(
     private val memory: ProjectMemoryStore
 ) {
     private val fileExecutor = AgentWorkspaceExecutor(workspace, backups)
-    /** Ask the local model for a bounded DAG plan, validate it, then persist it in one ledger write. */
+    /** Ask the selected generation provider for a bounded DAG plan, validate it, then persist it in one ledger write. */
     suspend fun planAndQueue(projectId: String, goal: String): List<StudioTask> {
         require(projectId.isNotBlank()) { "Сначала выбери проект" }
         require(goal.isNotBlank() && goal.length <= 8000) { "Опиши задачу (до 8000 символов)" }
