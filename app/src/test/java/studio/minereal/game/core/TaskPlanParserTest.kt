@@ -31,9 +31,12 @@ class TaskPlanParserTest {
 
     @Test fun acceptsAllSevenSpecializedRoles() {
         val roles = listOf("programmer_core", "programmer_ui", "programmer_integration", "universal", "tester_functional", "tester_regression", "researcher")
-        val plan = roles.mapIndexed { index, role -> PlannedAgentTask(role, "Выполни специализированный этап номер $index.", emptyList()) }
-        assertEquals(7, plan.size)
-        assertEquals(roles.toSet(), plan.map { it.roleId }.toSet())
+        val raw = roles.mapIndexed { index, role ->
+            """{"role":"$role","task":"Выполни специализированный этап разработки номер $index.","dependsOn":[]}"""
+        }.joinToString(prefix = "[", postfix = "]")
+        val parsed = TaskPlanParser.parse(raw)
+        assertEquals(7, parsed.size)
+        assertEquals(roles.toSet(), parsed.map { it.roleId }.toSet())
     }
 
     @Test fun rejectsInvalidRolesAndOversizedPlan() {
