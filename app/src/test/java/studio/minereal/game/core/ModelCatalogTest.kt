@@ -60,6 +60,50 @@ class ModelCatalogTest {
         assertTrue(catalog.models().isEmpty())
     }
 
+    @Test fun boundedCopyAcceptsStreamWithinBothLimits() {
+        val payload = ByteArray(32) { it.toByte() }
+        val output = java.io.ByteArrayOutputStream()
+        val copied = copyModelStreamBounded(
+            java.io.ByteArrayInputStream(payload), output,
+            maxBytes = 32L, availableBytes = 64L, bufferSize = 8
+        )
+
+        assertEquals(32L, copied)
+        assertArrayEquals(payload, output.toByteArray())
+    }
+
+    @Test fun boundedCopyStopsBeforeExceedingCatalogQuota() {
+        val output = java.io.ByteArrayOutputStream()
+        try {
+            copyModelStreamBounded(
+                java.io.ByteArrayInputStream(ByteArray(40)),
+                output,
+                maxBytes = 24L,
+                availableBytes = 100L,
+                bufferSize = 8
+            )
+            fail("Expected catalog quota rejection")
+        } catch (_: IllegalArgumentException) {
+            assertTrue(output.size() <= 24)
+        }
+    }
+
+    @Test fun boundedCopyStopsBeforeExceedingAvailableDiskSpace() {
+        val output = java.io.ByteArrayOutputStream()
+        try {
+            copyModelStreamBounded(
+                java.io.ByteArrayInputStream(ByteArray(40)),
+                output,
+                maxBytes = 100L,
+                availableBytes = 16L,
+                bufferSize = 8
+            )
+            fail("Expected free-space rejection")
+        } catch (_: IllegalArgumentException) {
+            assertTrue(output.size() <= 16)
+        }
+    }
+
     private fun ggufHeader(): ByteArray = ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN)
         .put(byteArrayOf('G'.code.toByte(), 'G'.code.toByte(), 'U'.code.toByte(), 'F'.code.toByte()))
         .putInt(3).putLong(2).putLong(1).array()
