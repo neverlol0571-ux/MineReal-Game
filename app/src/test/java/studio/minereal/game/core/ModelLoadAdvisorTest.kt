@@ -1,6 +1,7 @@
 package studio.minereal.game.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ModelLoadAdvisorTest {
@@ -11,8 +12,27 @@ class ModelLoadAdvisorTest {
         )
     }
 
-    @Test fun warnsWhenFileIsLargerThanCurrentlyAvailableRam() {
-        val result = ModelLoadAdvisor.assess(5L * 1024 * 1024 * 1024, 4096, false, 0)
+    @Test fun mmapDoesNotTreatFileLargerThanRamAsImmediateLoadFailure() {
+        val result = ModelLoadAdvisor.assess(
+            7L * 1024 * 1024 * 1024,
+            4096,
+            false,
+            0,
+            usesMemoryMapping = true
+        )
+        assertEquals(ModelLoadRisk.ELEVATED, result.risk)
+        assertTrue(result.message.contains("mmap"))
+        assertTrue(result.message.contains("KV-cache"))
+    }
+
+    @Test fun nonMappedLoadWarnsWhenFileIsLargerThanCurrentlyAvailableRam() {
+        val result = ModelLoadAdvisor.assess(
+            5L * 1024 * 1024 * 1024,
+            4096,
+            false,
+            0,
+            usesMemoryMapping = false
+        )
         assertEquals(ModelLoadRisk.HIGH, result.risk)
     }
 
@@ -24,7 +44,7 @@ class ModelLoadAdvisorTest {
     @Test fun reportsNormalOnlyAsAnAdvisoryNotCompatibilityGuarantee() {
         val result = ModelLoadAdvisor.assess(1024, 4096, false, 0)
         assertEquals(ModelLoadRisk.NORMAL, result.risk)
-        org.junit.Assert.assertTrue(result.message.contains("не гарантирует"))
+        assertTrue(result.message.contains("не гарантирует"))
     }
 
     @Test fun recommendsDeferringDuringLowMemoryOrCriticalThermalState() {

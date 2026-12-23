@@ -9,7 +9,8 @@ data class ModelLoadAssessment(
 
 /**
  * Advisory preflight only. GGUF file size is not equal to peak inference RAM:
- * context length, backend allocations, mmap behavior and other apps also matter.
+ * mmap can keep the file-backed weights demand-paged, while active tensor pages,
+ * KV cache, backend allocations and other apps still consume physical memory.
  * This class never claims that a model is compatible and never blocks loading.
  */
 object ModelLoadAdvisor {
@@ -17,7 +18,8 @@ object ModelLoadAdvisor {
         modelSizeBytes: Long,
         availableRamMb: Long,
         lowMemory: Boolean,
-        thermalStatus: Int
+        thermalStatus: Int,
+        usesMemoryMapping: Boolean = true
     ): ModelLoadAssessment {
         if (modelSizeBytes <= 0L || availableRamMb <= 0L) {
             return ModelLoadAssessment(ModelLoadRisk.UNKNOWN, "Недостаточно данных для оценки нагрузки")
@@ -36,18 +38,27 @@ object ModelLoadAdvisor {
         }
 
         val availableBytes = availableRamMb * 1024L * 1024L
-        return when {
-            modelSizeBytes > availableBytes -> ModelLoadAssessment(
-                ModelLoadRisk.HIGH,
-                "Файл больше текущего объёма свободной ОЗУ. Загрузка может не удаться."
-            )
-            modelSizeBytes > availableBytes * 65L / 100L -> ModelLoadAssessment(
+        if (usesMemoryMapping && modelSizeBytes > availableBytes) {
+            return ModelLoadAssessment(
                 ModelLoadRisk.ELEVATED,
-                "Мало запаса свободной ОЗУ относительно размера файла. Возможна нехватка памяти."
+                "Файл больше свободной ОЗУ, но при mmap это не равно требуемой оперативной памяти: веса отображаются и подгружаются страницами. Нужны запас ОЗУ для активных страниц, KV-cache и буферов; совместимость не гарантирована."
             )
-            else -> ModelLoadAssessment(
+        }
+        if (modelSizeBytes > availableBytes) {
+            return ModelLoadAssessment(
+                ModelLoadRisk.HIGH,
+                "Без mmap размер файла превышает текущий объём свободной ОЗУ. Загрузка может не удаться."
+            )
+        }
+        return if (modelSizeBytes > availableBytes * 65L / 100L) {
+            ModelLoadAssessment(
+                ModelLoadRisk.ELEVATED,
+                "Размер модели близок к свободной ОЗУ. Оставь запас для KV-cache, вычислительных буферов и Android."
+            )
+        } else {
+            ModelLoadAssessment(
                 ModelLoadRisk.NORMAL,
-                "По размеру файла есть запас свободной ОЗУ. Это не гарантирует совместимость модели."
+                "По размеру файла есть предварительный запас свободной ОЗУ. Это не гарантирует совместимость модели."
             )
         }
     }
