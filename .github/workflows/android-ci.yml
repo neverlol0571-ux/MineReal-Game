@@ -4,7 +4,7 @@ concurrency:
   cancel-in-progress: false
 on:
   push:
-    branches: [ main, work/project-memory ]
+    branches: [ main, work/project-memory, feature/minereal-vision-ai ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
@@ -32,11 +32,13 @@ jobs:
         with:
           gradle-version: '8.14.3'
       - name: Run unit tests
-        run: gradle :app:testDebugUnitTest --no-daemon
+        run: gradle :app:testDebugUnitTest :vision:testDebugUnitTest --no-daemon
       - name: Assemble ARM64 debug APK with local llama.cpp
-        run: gradle :app:assembleDebug --no-daemon
-      - name: Upload APK
+        run: gradle :app:assembleDebug :vision:assembleDebug --no-daemon
+      - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
-          name: MineReal-Game-arm64-debug
-          path: app/build/outputs/apk/debug/*.apk
+          name: MineReal-Game-and-Vision-debug
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            vision/build/outputs/apk/debug/*.apk
