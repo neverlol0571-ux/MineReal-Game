@@ -28,6 +28,9 @@ function rateLimit(address) {
     return true;
   }
   entry.count += 1;
+  if (clients.size > 1000) {
+    for (const [key, value] of clients) if (now - value.start >= WINDOW_MS) clients.delete(key);
+  }
   return entry.count <= MAX_REQUESTS_PER_WINDOW;
 }
 
@@ -88,6 +91,7 @@ const server = http.createServer(async (req, res) => {
         typeof item?.content !== "string" || item.content.length > 12_000)) {
     return send(res, 400, { error: "invalid_input_messages" });
   }
+  if (input.model !== OPENAI_MODEL) return send(res, 400, { error: "model_not_allowed" });
   const maxOutput = Number(input.max_output_tokens || 2048);
   if (!Number.isInteger(maxOutput) || maxOutput < 1 || maxOutput > MAX_OUTPUT_TOKENS) {
     return send(res, 400, { error: "invalid_output_limit" });
