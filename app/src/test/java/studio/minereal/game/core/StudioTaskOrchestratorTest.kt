@@ -11,7 +11,7 @@ class StudioTaskOrchestratorTest {
 
     @Test fun queuedTasksCanBeCreatedAndReadBack() {
         val store = StudioTaskOrchestrator(root())
-        val created = store.enqueue("project_a", "Сделать экран", "engineer")
+        val created = store.enqueue("project_a", "Сделать экран", "programmer_core")
         val loaded = store.tasks("project_a")
         assertEquals(1, loaded.size)
         assertEquals(created.id, loaded.single().id)
@@ -33,7 +33,7 @@ class StudioTaskOrchestratorTest {
     @Test fun malformedEntryIsNotSilentlySkipped() {
         val root = root()
         val ledger = File(root, "tasks.json")
-        val damaged = """[{"id":"valid","projectId":"project_a","prompt":"task","roleId":"lead","state":"QUEUED","dependencies":[],"attempts":0,"createdAt":1,"updatedAt":1},{"id":"broken"}]"""
+        val damaged = """[{"id":"valid","projectId":"project_a","prompt":"task","roleId":"universal","state":"QUEUED","dependencies":[],"attempts":0,"createdAt":1,"updatedAt":1},{"id":"broken"}]"""
         ledger.writeText(damaged)
         val store = StudioTaskOrchestrator(root)
 
@@ -55,7 +55,7 @@ class StudioTaskOrchestratorTest {
     @Test fun invalidStateIsReportedInsteadOfConvertedToFailed() {
         val root = root()
         val ledger = File(root, "tasks.json")
-        val damaged = """[{"id":"t1","projectId":"p","prompt":"task","roleId":"lead","state":"UNKNOWN","dependencies":[],"attempts":0,"createdAt":1,"updatedAt":1}]"""
+        val damaged = """[{"id":"t1","projectId":"p","prompt":"task","roleId":"universal","state":"UNKNOWN","dependencies":[],"attempts":0,"createdAt":1,"updatedAt":1}]"""
         ledger.writeText(damaged)
         val store = StudioTaskOrchestrator(root)
 
@@ -78,7 +78,7 @@ class StudioTaskOrchestratorTest {
     @Test fun danglingDependencyIsRejectedWithoutDiscardingQueue() {
         val root = root()
         val ledger = File(root, "tasks.json")
-        val damaged = """[{"id":"task-a","projectId":"p","prompt":"task","roleId":"lead","state":"BLOCKED","dependencies":["missing"],"attempts":0,"createdAt":1,"updatedAt":1}]"""
+        val damaged = """[{"id":"task-a","projectId":"p","prompt":"task","roleId":"universal","state":"BLOCKED","dependencies":["missing"],"attempts":0,"createdAt":1,"updatedAt":1}]"""
         ledger.writeText(damaged)
         val store = StudioTaskOrchestrator(root)
 
@@ -89,7 +89,7 @@ class StudioTaskOrchestratorTest {
     @Test fun cyclicDependencyGraphIsRejected() {
         val root = root()
         val ledger = File(root, "tasks.json")
-        val damaged = """[{"id":"a","projectId":"p","prompt":"A","roleId":"lead","state":"BLOCKED","dependencies":["b"],"attempts":0,"createdAt":1,"updatedAt":1},{"id":"b","projectId":"p","prompt":"B","roleId":"qa","state":"BLOCKED","dependencies":["a"],"attempts":0,"createdAt":1,"updatedAt":1}]"""
+        val damaged = """[{"id":"a","projectId":"p","prompt":"A","roleId":"universal","state":"BLOCKED","dependencies":["b"],"attempts":0,"createdAt":1,"updatedAt":1},{"id":"b","projectId":"p","prompt":"B","roleId":"tester_functional","state":"BLOCKED","dependencies":["a"],"attempts":0,"createdAt":1,"updatedAt":1}]"""
         ledger.writeText(damaged)
         val store = StudioTaskOrchestrator(root)
 
@@ -100,7 +100,7 @@ class StudioTaskOrchestratorTest {
     @Test fun dependencyCannotCrossProjectBoundary() {
         val root = root()
         val ledger = File(root, "tasks.json")
-        val damaged = """[{"id":"a","projectId":"p1","prompt":"A","roleId":"lead","state":"QUEUED","dependencies":[],"attempts":0,"createdAt":1,"updatedAt":1},{"id":"b","projectId":"p2","prompt":"B","roleId":"qa","state":"BLOCKED","dependencies":["a"],"attempts":0,"createdAt":1,"updatedAt":1}]"""
+        val damaged = """[{"id":"a","projectId":"p1","prompt":"A","roleId":"universal","state":"QUEUED","dependencies":[],"attempts":0,"createdAt":1,"updatedAt":1},{"id":"b","projectId":"p2","prompt":"B","roleId":"tester_functional","state":"BLOCKED","dependencies":["a"],"attempts":0,"createdAt":1,"updatedAt":1}]"""
         ledger.writeText(damaged)
         val store = StudioTaskOrchestrator(root)
 
@@ -111,10 +111,10 @@ class StudioTaskOrchestratorTest {
     @Test fun failedPrerequisiteFailsDependentTasksInsteadOfLeavingThemBlocked() {
         val store = StudioTaskOrchestrator(root())
         val plan = store.enqueuePlan("project_a", listOf(
-            PlannedAgentTask("lead", "Подготовить основу", emptyList()),
-            PlannedAgentTask("qa", "Проверить основу", listOf(0))
+            PlannedAgentTask("universal", "Подготовить основу", emptyList()),
+            PlannedAgentTask("tester_functional", "Проверить основу", listOf(0))
         ))
-        val claimed = store.claimNext("project_a", "lead")!!
+        val claimed = store.claimNext("project_a", "universal")!!
         assertEquals(plan[0].id, claimed.id)
 
         store.fail(claimed.id, "Ошибка реализации", retry = false)
@@ -127,8 +127,8 @@ class StudioTaskOrchestratorTest {
     @Test fun cancelledPrerequisiteFailsDependentTasks() {
         val store = StudioTaskOrchestrator(root())
         val plan = store.enqueuePlan("project_a", listOf(
-            PlannedAgentTask("lead", "Подготовить основу", emptyList()),
-            PlannedAgentTask("qa", "Проверить основу", listOf(0))
+            PlannedAgentTask("universal", "Подготовить основу", emptyList()),
+            PlannedAgentTask("tester_functional", "Проверить основу", listOf(0))
         ))
 
         store.cancel(plan[0].id)
@@ -139,7 +139,7 @@ class StudioTaskOrchestratorTest {
     @Test fun startupRecoveryReconcilesDependentsAfterInterruptedCommit() {
         val root = root()
         val ledger = File(root, "tasks.json")
-        val damagedState = """[{"id":"base","projectId":"p","prompt":"Base","roleId":"lead","state":"COMPLETED","dependencies":[],"attempts":0,"createdAt":1,"updatedAt":2,"result":"ok","error":""},{"id":"followup","projectId":"p","prompt":"Follow up","roleId":"qa","state":"BLOCKED","dependencies":["base"],"attempts":0,"createdAt":2,"updatedAt":2,"result":"","error":""}]"""
+        val damagedState = """[{"id":"base","projectId":"p","prompt":"Base","roleId":"universal","state":"COMPLETED","dependencies":[],"attempts":0,"createdAt":1,"updatedAt":2,"result":"ok","error":""},{"id":"followup","projectId":"p","prompt":"Follow up","roleId":"tester_functional","state":"BLOCKED","dependencies":["base"],"attempts":0,"createdAt":2,"updatedAt":2,"result":"","error":""}]"""
         ledger.writeText(damagedState)
         val store = StudioTaskOrchestrator(root)
 
@@ -154,7 +154,7 @@ class StudioTaskOrchestratorTest {
         assertThrows(IllegalArgumentException::class.java) {
             store.checkpoint(task.id, "частичный ответ")
         }
-        store.claimNext("project_a", "lead")
+        store.claimNext("project_a", "universal")
         store.checkpoint(task.id, "частичный ответ")
         val recovered = StudioTaskOrchestrator(root)
         assertEquals(1, recovered.recoverInterruptedTasks("project_a"))
@@ -168,7 +168,7 @@ class StudioTaskOrchestratorTest {
         val root = root()
         val store = StudioTaskOrchestrator(root)
         val task = store.enqueue("project_a", "Создать файл")
-        store.claimNext("project_a", "lead")
+        store.claimNext("project_a", "universal")
         val full = "<<<FILE: notes.txt>>>\\nready\\n<<<END_FILE>>>"
         store.checkpoint(task.id, full, outputReady = true)
         val recovered = StudioTaskOrchestrator(root)
@@ -182,7 +182,7 @@ class StudioTaskOrchestratorTest {
     @Test fun completedTaskClearsTransientCheckpoint() {
         val store = StudioTaskOrchestrator(root())
         val task = store.enqueue("project_a", "Создать файл")
-        store.claimNext("project_a", "lead")
+        store.claimNext("project_a", "universal")
         store.checkpoint(task.id, "готовый ответ", outputReady = true)
         store.complete(task.id, "готовый ответ")
         val done = store.tasks("project_a").single()
