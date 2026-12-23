@@ -7,11 +7,7 @@ import com.google.mlkit.vision.label.ImageLabel
 import com.google.mlkit.vision.label.ImageLabeling
 import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
 import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.Text
-import com.google.mlkit.vision.text.cyrillic.CyrillicTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.tasks.await
 
 data class PhotoAnalysis(
@@ -24,34 +20,23 @@ data class DetectedLabel(val name: String, val confidence: Float)
 class PhotoAnalysisEngine(context: Context) {
     private val appContext = context.applicationContext
     private val labeler = ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS)
-    private val latinRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-    private val cyrillicRecognizer = TextRecognition.getClient(CyrillicTextRecognizerOptions.Builder().build())
+    private val textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
 
-    suspend fun analyze(uri: Uri): PhotoAnalysis = coroutineScope {
+    suspend fun analyze(uri: Uri): PhotoAnalysis {
         val image = InputImage.fromFilePath(appContext, uri)
-        val labelsTask = async { labeler.process(image).await() }
-        val latinTask = async { latinRecognizer.process(image).await().text.trim() }
-        val cyrillicTask = async { cyrillicRecognizer.process(image).await().text.trim() }
-
+        val labelsTask = labeler.process(image)
+        val textTask = textRecognizer.process(image)
         val labels = labelsTask.await()
             .sortedByDescending(ImageLabel::getConfidence)
             .take(12)
             .map { DetectedLabel(it.text, it.confidence) }
-
-        // Keep both script recognizers: one may read a mixed-language photo better.
-        val text = listOf(latinTask.await(), cyrillicTask.await())
-            .filter(String::isNotBlank)
-            .distinctBy { it.lowercase().replace(Regex("\\s+"), " ") }
-            .joinToString("\n")
-            .take(12_000)
-
-        PhotoAnalysis(labels, text)
+        val text = textTask.await().text.trim().take(12_000)
+        return PhotoAnalysis(labels, text)
     }
 
     fun close() {
         labeler.close()
-        latinRecognizer.close()
-        cyrillicRecognizer.close()
+        textRecognizer.close()
     }
 }
 
@@ -72,7 +57,7 @@ object LocalPhotoAnswerer {
         val isTextQuestion = listOf("текст", "напис", "прочита", "слова", "букв", "надпис").any(q::contains)
         if (isTextQuestion) {
             return if (text.isBlank()) {
-                "На этом фото локальный OCR не обнаружил читаемого текста."
+                "На этом фото локальный OCR не обнаружил читаемого текста латиницей."
             } else {
                 "Распознанный текст:\n$text"
             }

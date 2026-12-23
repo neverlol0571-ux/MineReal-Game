@@ -6,10 +6,12 @@ The `:vision` module builds as a separate Android application with application I
 `studio.minereal.vision`. It is intentionally isolated from the MineReal-Game
 developer app and can be installed independently.
 
-The first version performs on-device image labeling and OCR using bundled ML Kit
-models. It supports selecting a photo, detecting likely object/category labels,
-extracting visible text with both Latin and Cyrillic OCR models, and answering simple questions grounded in those results.
-It does not upload photos and declares no INTERNET permission.
+The first version performs on-device image labeling and Latin-script OCR using
+bundled ML Kit models. It supports selecting a photo, detecting likely
+object/category labels, extracting visible Latin-script text, and answering
+simple questions grounded in those results. Russian/Cyrillic OCR is not supported
+by the selected ML Kit Text Recognition API and is deliberately not claimed.
+The app does not upload photos and declares no INTERNET permission.
 
 ## Model honesty and limitations
 
@@ -18,6 +20,10 @@ model. Image labels and OCR cannot reliably answer questions about spatial
 relationships, subtle actions, visual jokes, charts, or details absent from the
 returned detections. The answer layer explicitly reports this limitation rather
 than inventing observations.
+
+A later OCR improvement can add a dedicated multilingual engine with Russian
+language data, bundled or downloaded with integrity checks and clear storage
+disclosure. It must be tested on real Cyrillic samples before being advertised.
 
 ## Planned multimodal model evaluation
 
