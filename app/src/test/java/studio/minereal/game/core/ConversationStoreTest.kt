@@ -77,6 +77,52 @@ class ConversationStoreTest {
         assertEquals(damaged, file.readText())
     }
 
+    @Test fun appendRefusesMessageThatWouldExceedFileSizeWithoutChangingHistory() {
+        val root = tempRoot()
+        val store = ConversationStore(root)
+        val session = store.createSession()
+        val file = File(root, "${session.id}/messages.json")
+        val existingText = "a".repeat(8 * 1024 * 1024 - 1000)
+        val original = org.json.JSONArray().put(org.json.JSONObject()
+            .put("id", "large-message")
+            .put("role", "user")
+            .put("text", existingText)
+            .put("createdAt", 1L)).toString()
+        file.writeText(original)
+        assert(file.length() < 8 * 1024 * 1024L)
+
+        val error = assertThrows(IOException::class.java) {
+            store.append(session.id, "assistant", "b".repeat(50000))
+        }
+
+        assert(error.message!!.contains("превысит безопасный размер"))
+        assertEquals(original, file.readText())
+    }
+
+    @Test fun appendRejectsOversizedMetadataWithoutChangingHistory() {
+        val root = tempRoot()
+        val store = ConversationStore(root)
+        val session = store.createSession()
+        val file = File(root, "${session.id}/session.json")
+        val original = org.json.JSONObject()
+            .put("id", session.id)
+            .put("title", "Новый чат")
+            .put("updatedAt", session.updatedAt)
+            .put("padding", "x".repeat(17 * 1024))
+            .toString()
+        file.writeText(original)
+        val messages = File(root, "${session.id}/messages.json")
+        val messagesBefore = messages.readText()
+
+        val error = assertThrows(IOException::class.java) {
+            store.append(session.id, "user", "new message")
+        }
+
+        assert(error.message!!.contains("Метаданные чата"))
+        assertEquals(original, file.readText())
+        assertEquals(messagesBefore, messages.readText())
+    }
+
     @Test fun appendRefusesToExceedMessageCountWithoutDroppingHistory() {
         val root = tempRoot()
         val store = ConversationStore(root)

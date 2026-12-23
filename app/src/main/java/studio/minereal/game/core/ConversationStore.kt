@@ -106,6 +106,9 @@ class ConversationStore internal constructor(private val root: File) {
         val array = JSONArray(file.readText(Charsets.UTF_8))
         if (array.length() >= MAX_MESSAGES_PER_SESSION) throw IOException("Достигнут лимит $MAX_MESSAGES_PER_SESSION сообщений; исходная история сохранена")
         val metaFile = File(dir, "session.json")
+        if (!metaFile.isFile || metaFile.length() > MAX_SESSION_METADATA_BYTES) {
+            throw IOException("Метаданные чата превышают безопасный размер или недоступны; исходный файл сохранён")
+        }
         val meta = try { JSONObject(metaFile.readText(Charsets.UTF_8)) } catch (error: Exception) {
             throw IOException("Не удалось проверить метаданные чата $sessionId; исходный файл сохранён", error)
         }
@@ -113,10 +116,18 @@ class ConversationStore internal constructor(private val root: File) {
             throw IOException("Некорректные метаданные чата $sessionId; исходный файл сохранён")
         }
         array.put(JSONObject().put("id", UUID.randomUUID().toString()).put("role", role).put("text", text.take(50000)).put("createdAt", System.currentTimeMillis()))
-        atomicWrite(file, array.toString())
+        val messagesContent = array.toString()
+        if (messagesContent.toByteArray(Charsets.UTF_8).size > MAX_MESSAGES_FILE_BYTES) {
+            throw IOException("Добавление сообщения превысит безопасный размер истории; исходный файл сохранён")
+        }
         meta.put("updatedAt", System.currentTimeMillis())
         if (role == "user" && meta.optString("title") == "Новый чат") meta.put("title", text.take(60))
-        atomicWrite(metaFile, meta.toString(2))
+        val metadataContent = meta.toString(2)
+        if (metadataContent.toByteArray(Charsets.UTF_8).size > MAX_SESSION_METADATA_BYTES) {
+            throw IOException("Обновлённые метаданные чата превышают безопасный размер; исходный файл сохранён")
+        }
+        atomicWrite(file, messagesContent)
+        atomicWrite(metaFile, metadataContent)
     }
 
     private fun isValidSessionId(value: String): Boolean =
