@@ -114,6 +114,10 @@ internal class InferenceEngineImpl private constructor(
     override val state: StateFlow<InferenceEngine.State> = _state.asStateFlow()
 
     private var _readyForSystemPrompt = false
+    // True only after System.loadLibrary and native init() both completed.
+    // Error cleanup must not call external JNI methods when the library never loaded.
+    @Volatile
+    private var _nativeLibraryInitialized = false
     @Volatile
     private var _cancelGeneration = false
 
@@ -134,12 +138,21 @@ internal class InferenceEngineImpl private constructor(
                 Log.i(TAG, "Loading native library...")
                 System.loadLibrary("ai-chat")
                 init(nativeLibDir)
+                _nativeLibraryInitialized = true
                 _state.value = InferenceEngine.State.Initialized
                 Log.i(TAG, "Native library loaded! System info: \n${systemInfo()}")
 
             } catch (e: Exception) {
+                _state.value = InferenceEngine.State.Error(e)
                 Log.e(TAG, "Failed to load native library", e)
                 throw e
+            } catch (e: LinkageError) {
+                // UnsatisfiedLinkError is not an Exception. Publish it as a stable
+                // engine error so waiters do not sit in Initializing until timeout.
+                val failure = RuntimeException("Не удалось загрузить нативную библиотеку llama.cpp", e)
+                _state.value = InferenceEngine.State.Error(failure)
+                Log.e(TAG, "Failed to link native library", failure)
+                throw failure
             }
         }
     }
@@ -311,9 +324,15 @@ internal class InferenceEngineImpl private constructor(
                     _readyForSystemPrompt = false
                     // Error can occur after native model/context allocation. Do not
                     // merely reset the Kotlin state: unload() now clears native globals.
-                    unload()
-                    _state.value = InferenceEngine.State.Initialized
-                    Log.i(TAG, "Native error state cleaned up!")
+                    if (_nativeLibraryInitialized) {
+                        unload()
+                        _state.value = InferenceEngine.State.Initialized
+                        Log.i(TAG, "Native error state cleaned up!")
+                    } else {
+                        // The JNI library was never initialized; calling unload() here
+                        // would itself throw UnsatisfiedLinkError. Keep the original error.
+                        Log.w(TAG, "Native cleanup skipped because the library did not initialize")
+                    }
                     Unit
                 }
 
@@ -329,10 +348,13 @@ internal class InferenceEngineImpl private constructor(
         cancelGeneration()
         runBlocking(llamaDispatcher) {
             _readyForSystemPrompt = false
-            when(_state.value) {
-                is InferenceEngine.State.Uninitialized -> {}
-                is InferenceEngine.State.Initialized -> shutdown()
-                else -> { unload(); shutdown() }
+            if (_nativeLibraryInitialized) {
+                when(_state.value) {
+                    is InferenceEngine.State.Uninitialized -> {}
+                    is InferenceEngine.State.Initialized -> shutdown()
+                    else -> { unload(); shutdown() }
+                }
+                _nativeLibraryInitialized = false
             }
         }
         llamaScope.cancel()
