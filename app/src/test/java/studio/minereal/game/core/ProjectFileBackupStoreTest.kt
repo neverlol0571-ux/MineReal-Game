@@ -3,6 +3,7 @@ package studio.minereal.game.core
 import android.content.ContextWrapper
 import java.io.File
 import java.nio.file.Files
+import java.io.RandomAccessFile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -70,4 +71,16 @@ class ProjectFileBackupStoreTest {
         }
         assertEquals("keep me", f.workspace.read(f.project.id, "important.txt"))
     }
+    @Test fun oversizedBackupIsIgnoredAndCannotBeRestored() {
+        val f = fixture()
+        val folder = File(f.root, "minereal_workspace/rollback/${f.project.id}").apply { mkdirs() }
+        val oversized = File(folder, "oversized.json")
+        RandomAccessFile(oversized, "rw").use { it.setLength(20L * 1024L * 1024L + 1L) }
+
+        assertTrue(f.backups.list(f.project.id).isEmpty())
+        assertThrows(IllegalArgumentException::class.java) {
+            f.backups.restore(f.project.id, "oversized")
+        }
+    }
+
 }
