@@ -328,6 +328,7 @@ private fun MineRealApp() {
                                 text.contains("интерфейс", true) || text.contains("экран", true) || text.contains("дизайн", true) -> "programmer_ui"
                                 text.contains("интеграц", true) || text.contains("хранилищ", true) || text.contains("api", true) -> "programmer_integration"
                                 text.contains("исслед", true) || text.contains("сравн", true) || text.contains("вариант", true) -> "researcher"
+                                text.contains("архитект", true) || text.contains("структур", true) -> "programmer_core"
                                 text.contains("код", true) || text.contains("реализ", true) || text.contains("добав", true) -> "programmer_core"
                                 else -> "universal"
                             }
