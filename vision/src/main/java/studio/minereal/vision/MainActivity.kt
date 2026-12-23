@@ -96,7 +96,7 @@ private fun VisionApp() {
                             androidx.compose.material3.Icon(Icons.Default.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary)
                             Text("  Приватность прежде всего", fontWeight = FontWeight.SemiBold)
                         }
-                        Text("Фото обрабатывается на устройстве. В этой версии используются локальные модели распознавания объектов и текста; интернет-разрешение приложению не требуется.", color = Color(0xFFC9C2D3))
+                        Text("Фото обрабатывается на устройстве. В этой версии используются локальные модели распознавания объектов, русского и латинского текста; интернет-разрешение приложению не требуется.", color = Color(0xFFC9C2D3))
                     }
                 }
 
