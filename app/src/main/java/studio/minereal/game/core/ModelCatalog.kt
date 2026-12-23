@@ -57,17 +57,32 @@ class ModelCatalog(private val context: Context) {
         val target = File(dir, "$id.gguf")
         val staging = File(dir, ".$id.part")
         try {
+            val quotaBytes = storageBudgetGb.toLong() * 1024L * 1024L * 1024L
+            val alreadyUsed = usedBytes()
+            require(alreadyUsed < quotaBytes) {
+                "Лимит хранилища моделей ${storageBudgetGb} ГБ уже достигнут."
+            }
+            val remainingBudget = quotaBytes - alreadyUsed
             context.contentResolver.openInputStream(uri)?.use { input ->
                 FileOutputStream(staging).use { output ->
-                    input.copyTo(output)
+                    val buffer = ByteArray(1024 * 1024)
+                    var copied = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        require(count.toLong() <= remainingBudget - copied) {
+                            "Импорт остановлен: файл превышает оставшийся лимит хранилища моделей (${storageBudgetGb} ГБ)."
+                        }
+                        require(count.toLong() <= dir.usableSpace - copied) {
+                            "Недостаточно свободного места во внутреннем хранилище устройства."
+                        }
+                        output.write(buffer, 0, count)
+                        copied += count
+                    }
                     output.fd.sync()
                 }
             } ?: error("Не удалось прочитать файл")
-
-            val quotaBytes = storageBudgetGb.toLong() * 1024L * 1024L * 1024L
-            require(usedBytes() + staging.length() <= quotaBytes) {
-                "Превышен лимит хранилища моделей: ${storageBudgetGb} ГБ. Удали ненужную модель или увеличь лимит в настройках."
-            }
+            require(staging.length() > 0L) { "Выбран пустой файл модели" }
             // Import is the one automatic point where we scan the complete file and calculate its digest.
             val inspection = GgufModelInspector.inspect(staging)
             require(inspection.valid) { inspection.reason }
