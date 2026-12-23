@@ -78,7 +78,7 @@ class GenerationCoordinator(
             var nativeGenerationStarted = false
             try {
                 require(prompt.isNotBlank()) { "Пустой запрос" }
-                require(maxTokens in 1..1024) { "Лимит токенов должен быть от 1 до 1024" }
+                require(maxTokens in 1..MAX_GENERATION_TOKENS) { "Лимит токенов должен быть от 1 до $MAX_GENERATION_TOKENS" }
                 require(runtime.isLoaded && loadedPath != null) { "Сначала загрузите локальную модель" }
                 conversations.append(sessionId, "user", prompt)
                 mutableStatus.value = GenerationStatus(GenerationPhase.GENERATING, "Модель генерирует ответ")
@@ -130,6 +130,12 @@ class GenerationCoordinator(
                 mutableStatus.value = GenerationStatus(GenerationPhase.IDLE, "Модель выгружена")
             }
         }
+    }
+
+    private companion object {
+        // Game Studio plans use 1,800 tokens and task execution uses 2,048.
+        // Keep a finite ceiling while allowing those real call sites to work locally.
+        const val MAX_GENERATION_TOKENS = 4096
     }
 
     private suspend fun cleanupRuntimeNonCancellable() {
