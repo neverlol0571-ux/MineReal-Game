@@ -57,7 +57,10 @@ private fun MineRealApp() {
     val modelCatalog = remember { ModelCatalog(context).apply { storageBudgetGb = config.storageBudgetGb } }
     val modelRuntime = remember { LlamaCppModelRuntime(context) }
     val generationCoordinator = remember { GenerationCoordinator(modelCatalog, chats, modelRuntime) }
-    val taskExecution = remember { LocalTaskExecutionService(orchestrator, chats, generationCoordinator, workspaceTools, backupStore, memoryStore) }
+    val remoteGatewaySettings = remember { RemoteGatewaySettingsStore(context) }
+    val remoteGeneration = remember { RemoteDevelopmentGateway(remoteGatewaySettings, chats) }
+    val taskGeneration = remember { RoutingTaskGenerationProvider(generationCoordinator, remoteGeneration, remoteGatewaySettings) }
+    val taskExecution = remember { LocalTaskExecutionService(orchestrator, chats, taskGeneration, workspaceTools, backupStore, memoryStore) }
     var selectedTab by remember { mutableStateOf("chat") }
     var generationBusy by remember { mutableStateOf(false) }
     var generatedDraft by remember { mutableStateOf("") }
@@ -87,6 +90,11 @@ private fun MineRealApp() {
     var storageBudget by remember { mutableIntStateOf(config.storageBudgetGb) }
     var targetFps by remember { mutableIntStateOf(config.performanceTargetFps) }
     var networkEnabled by remember { mutableStateOf(config.allowNetworkTools) }
+    var remoteEnabled by remember { mutableStateOf(remoteGatewaySettings.enabled) }
+    var gatewayUrl by remember { mutableStateOf(remoteGatewaySettings.baseUrl) }
+    var gatewayModel by remember { mutableStateOf(remoteGatewaySettings.modelId) }
+    var gatewaySessionToken by remember { mutableStateOf("") }
+    var gatewayTokenSaved by remember { mutableStateOf(remoteGatewaySettings.hasSessionToken) }
     var notice by remember { mutableStateOf("Локальный режим · сеть выключена") }
     val projects = remember(revision) { workspace.projects() }
     val models = remember(revision) { modelCatalog.models() }
@@ -337,13 +345,13 @@ private fun MineRealApp() {
                          .onFailure { notice = it.message ?: "Ошибка" }
                     }, enabled = selectedProjectId.isNotBlank() && prompt.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Добавить задачу агенту") }
                     Button(onClick = {
-                        if (!config.selectedModelIsValid(modelCatalog)) {
-                            notice = "Сначала импортируй и выбери GGUF-модель"
+                        if (!remoteEnabled && !config.selectedModelIsValid(modelCatalog)) {
+                            notice = "Сначала импортируй и выбери GGUF-модель или включи удалённый шлюз"
                         } else {
                             generationBusy = true
                             scope.launch {
                                 try {
-                                    if (!generationCoordinator.isLoaded(config.selectedModelPath)) {
+                                    if (!remoteEnabled && !generationCoordinator.isLoaded(config.selectedModelPath)) {
                                         generationCoordinator.loadSelected(config.selectedModelPath).getOrThrow()
                                     }
                                     val planned = taskExecution.planAndQueue(selectedProjectId, prompt.trim())
@@ -359,13 +367,13 @@ private fun MineRealApp() {
                         Text(if (generationBusy) "Планирование…" else "Составить план разработки ИИ")
                     }
                     Button(onClick = {
-                        if (!config.selectedModelIsValid(modelCatalog)) {
-                            notice = "Сначала импортируй и выбери GGUF-модель"
+                        if (!remoteEnabled && !config.selectedModelIsValid(modelCatalog)) {
+                            notice = "Сначала импортируй и выбери GGUF-модель или включи удалённый шлюз"
                         } else {
                             generationBusy = true
                             scope.launch {
                                 try {
-                                    if (!generationCoordinator.isLoaded(config.selectedModelPath)) {
+                                    if (!remoteEnabled && !generationCoordinator.isLoaded(config.selectedModelPath)) {
                                         generationCoordinator.loadSelected(config.selectedModelPath).getOrThrow()
                                     }
                                     val result = taskExecution.runBatch(selectedProjectId, 12)
@@ -378,7 +386,7 @@ private fun MineRealApp() {
                             }
                         }
                     }, enabled = selectedProjectId.isNotBlank() && !generationBusy && tasks.any { it.state == StudioTaskState.QUEUED }, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (generationBusy) "Агенты работают…" else "Выполнить очередь локальной моделью")
+                        Text(if (generationBusy) "Агенты работают…" else if (remoteEnabled) "Выполнить очередь через API" else "Выполнить очередь локальной моделью")
                     }
                     tasks.take(12).forEach { task ->
                         InfoCard("${task.roleId} · ${task.state.name} · попыток ${task.attempts}", task.result ?: task.error ?: task.prompt)
@@ -386,7 +394,7 @@ private fun MineRealApp() {
                     tasks.filter { !it.error.isNullOrBlank() }.take(3).forEach { task ->
                         InfoCard("ДИАГНОСТИКА · ${task.roleId}", task.error ?: "")
                     }
-                    Text("При повторной попытке ошибка передаётся инженерному агенту вместе с исходной задачей. Повтор ограничен тремя попытками. Роли используют одну локальную модель последовательно; код автоматически не запускается, сборка проектов пока не подключена.", color = Color(0xFFFFC58A), fontSize = 11.sp)
+                    Text("При повторной попытке ошибка передаётся инженерному агенту вместе с исходной задачей. Повтор ограничен тремя попытками. Роли выполняются последовательно через выбранный локальный GGUF или удалённый API-шлюз; код автоматически не запускается, сборка проектов пока не подключена.", color = Color(0xFFFFC58A), fontSize = 11.sp)
                 }
                 }
 
@@ -630,6 +638,42 @@ private fun MineRealApp() {
                         Switch(checked = networkEnabled, onCheckedChange = { networkEnabled = it; config.allowNetworkTools = it })
                     }
                     Text("Сетевые инструменты по умолчанию выключены. Переключатель пока сохраняет настройку, но сетевой исполнитель не подключён.", color = Color.Gray, fontSize = 11.sp)
+                    Divider(color = Color(0xFF40364F))
+                    SectionTitle("УДАЛЁННЫЙ ИИ ДЛЯ GAME STUDIO")
+                    InfoCard("Безопасное подключение", "OpenAI sk- ключ хранится только на сервере MineReal Gateway. Здесь вводится отдельный токен доступа к твоему шлюзу; он сохраняется в Android Keystore. Не вставляй сюда OpenAI API key.")
+                    OutlinedTextField(gatewayUrl, { gatewayUrl = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("HTTPS-адрес MineReal Gateway") }, placeholder = { Text("https://твой-сервер.example") })
+                    OutlinedTextField(gatewayModel, { gatewayModel = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("ID модели на сервере") })
+                    OutlinedTextField(gatewaySessionToken, { gatewaySessionToken = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Токен сессии шлюза") }, placeholder = { Text(if (gatewayTokenSaved) "Токен сохранён · введи новый для замены" else "Токен, выданный MineReal Gateway") })
+                    Button(onClick = {
+                        runCatching {
+                            remoteGatewaySettings.saveConnection(gatewayUrl, gatewayModel, gatewaySessionToken)
+                        }.onSuccess {
+                            gatewaySessionToken = ""
+                            gatewayTokenSaved = remoteGatewaySettings.hasSessionToken
+                            notice = "Настройки удалённого шлюза сохранены"
+                        }.onFailure { notice = it.message ?: "Не удалось сохранить шлюз" }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Сохранить настройки шлюза") }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Использовать API в Game Studio", color = Color.White)
+                            Text("Только для задач разработки приложений, игр и проектов", color = Color.Gray, fontSize = 11.sp)
+                        }
+                        Switch(checked = remoteEnabled, onCheckedChange = { enabled ->
+                            runCatching { remoteGatewaySettings.setEnabled(enabled) }
+                                .onSuccess {
+                                    remoteEnabled = enabled
+                                    notice = if (enabled) "Game Studio переключена на удалённый API" else "Game Studio переключена на локальную модель"
+                                }
+                                .onFailure { notice = it.message ?: "Не удалось переключить режим API" }
+                        })
+                    }
+                    Text(if (gatewayTokenSaved) "Токен шлюза сохранён в Android Keystore." else "Токен шлюза не сохранён.", color = Color(0xFFBDB4CA), fontSize = 11.sp)
+                    OutlinedButton(onClick = {
+                        remoteGatewaySettings.clearSessionToken()
+                        gatewayTokenSaved = false
+                        remoteEnabled = false
+                        notice = "Токен шлюза удалён; включён локальный режим"
+                    }, enabled = gatewayTokenSaved, modifier = Modifier.fillMaxWidth()) { Text("Удалить токен шлюза") }
                 }
                 }
                 if (selectedTab == "settings") {
