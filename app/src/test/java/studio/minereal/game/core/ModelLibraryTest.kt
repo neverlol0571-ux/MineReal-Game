@@ -56,6 +56,28 @@ class ModelLibraryTest {
         ).validate(installed) != null)
     }
 
+    @Test fun downloadableEntryRequiresKnownSizeAndRamEstimate() {
+        assertTrue(entry().copy(downloadBytes = null).validate() != null)
+        assertTrue(entry().copy(estimatedRamMb = null).validate() != null)
+    }
+
+    @Test fun rejectsHttpsUrlsWithoutHostOrWithEmbeddedCredentials() {
+        assertTrue(entry().copy(downloadUrl = "https://").validate() != null)
+        assertTrue(entry().copy(downloadUrl = "https://user:pass@models.example.org/model.gguf").validate() != null)
+    }
+
+    @Test fun disablingKeepsInstalledStateAndEnablingRequiresInstalledArtifact() {
+        val installed = ModelRuntimeToggle("helper-7b", ModelInstallState.INSTALLED, true)
+        val disabled = installed.setEnabled(false).getOrThrow()
+        assertFalse(disabled.enabled)
+        assertEquals(ModelInstallState.INSTALLED, disabled.installState)
+        assertTrue(disabled.setEnabled(true).getOrThrow().enabled)
+
+        val failed = installed.withInstallState(ModelInstallState.FAILED)
+        assertFalse(failed.enabled)
+        assertEquals(ModelInstallState.FAILED, failed.installState)
+    }
+
     @Test fun unavailableModelsCannotBeEnabledAndDisableDoesNotChangeInstallState() {
         val unavailable = ModelRuntimeToggle("helper-7b", ModelInstallState.NOT_INSTALLED, true)
         assertFalse(unavailable.validate() == null)
