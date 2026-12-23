@@ -4,17 +4,17 @@ This is a hardware-tiered shortlist, not a hard-coded promise that every model w
 
 ## Android phone (current priority)
 
-Target device class: Android ARM64 phone with around 12 GB physical RAM, but the actual free memory varies. Keep only one heavyweight model resident by default.
+Target device class: Android ARM64 phone with around 12 GB physical RAM and ample persistent storage, but the actual free RAM varies. Model file size is storage (ROM) usage; loading it also consumes RAM for weights, KV cache, runtime buffers and other allocations. Keep only one heavyweight model resident by default. Storage capacity alone does not make a model runnable.
 
 | Role | Initial model family to evaluate | Policy |
 |---|---|---|
-| Lead developer / principal programmer | Qwen2.5-Coder 3B Instruct Q4_K_M (about 2.1 GB weights); promote to Qwen2.5-Coder 7B Instruct Q4_K_M (about 4.68 GB weights) only when measured free RAM has enough additional headroom for KV cache and runtime buffers | 3B is the phone default. Give the lead role the largest context and scheduling priority. The 7B weights alone exceed the roughly 4 GB free RAM shown in the user's device screenshot, so it is not the safe initial choice. |
+| Lead developer / principal programmer | Qwen2.5-Coder 7B Instruct Q4_K_M (about 4.68 GB on storage) is the preferred quality candidate to keep in the model catalog; Qwen2.5-Coder 3B Q4_K_M is the fallback | Try 7B only after a live RAM preflight and a conservative context setting; if headroom is insufficient, use 3B. Give the lead role the largest context and scheduling priority. |
 | Three programmers | Reuse the lead model sequentially; optionally a smaller Qwen2.5-Coder 3B or DeepSeek-Coder 1.3B GGUF for narrow tasks | Do not keep three copies loaded. Specialize prompts and tool permissions by role. |
 | Universal assistant | DeepSeek-Coder-V2-Lite (16B total) is not a phone default; on phone use the loaded lead model rather than keeping a separate DeepSeek model resident | Do not mistake active MoE parameters for total resident model size. |
 | Two testers | Reuse the lead model for code review and pair it with deterministic tests, linters and static analyzers | A language model does not replace executable tests. |
 | Researcher | Use a compact general model when offline; optional network research only after explicit user opt-in | Research should be scheduled, bounded and cancellable. |
 
-Phone selection rule: start with Qwen2.5-Coder-3B Q4_K_M and a small safe context, then benchmark load time, tokens/sec, peak process memory, thermal response and a representative coding task. The official GGUF catalog lists this quantization at about 2.1 GB; 7B Q4_K_M is about 4.68 GB before runtime overhead. See the official model cards before importing: Qwen2.5-Coder-3B-Instruct-GGUF and Qwen2.5-Coder-7B-Instruct-GGUF. Promote a larger quantization only if the device remains stable with OS headroom. The app must not auto-download a model.
+Phone selection rule: allow the user to store the 7B Q4_K_M model even when it is not currently safe to load. Before loading, measure available RAM and apply a safety margin for Android, the context/KV cache and runtime allocations. Start with a short context; benchmark load time, tokens/sec, peak process memory, thermal response and representative coding tasks. If the 7B preflight fails or Android reports memory pressure, automatically offer/use the 3B fallback without repeatedly retrying. Qwen's published GGUF catalog lists 7B Q4_K_M at about 4.68 GB, Q5_K_M at 5.44 GB and Q6_K at 6.25 GB on storage. Larger quantizations preserve more model precision but also raise RAM demand. Keep model downloads explicit; never download multi-gigabyte files silently.
 
 ## Windows desktop (future)
 
@@ -23,9 +23,9 @@ Use hardware tiers rather than one universal model:
 - 8–16 GB system RAM, integrated graphics: small 3B–7B quantized coder; one model resident.
 - 16–32 GB RAM, 8–12 GB VRAM: evaluate 7B–14B quantized coder, with context and GPU offload benchmarked.
 - 32–64 GB RAM, 16–24 GB VRAM: evaluate 14B–32B class models, including Qwen coder and Devstral-family candidates when runtime/license permit.
-- 64 GB+ RAM and 24 GB+ VRAM or capable unified memory: evaluate larger agentic coding models; Qwen3-Coder-Next is an 80B-total-parameter MoE model and its full weights still require substantial storage/memory despite only 3B active parameters.
+- 64 GB+ RAM and 24 GB+ VRAM or capable unified memory: evaluate larger agentic coding models; Qwen3-Coder-Next is an 80B-total-parameter MoE model (about 48.4 GB for the published Q4_K_M GGUF) and is desktop-class; only 3B active parameters does not mean only 3B worth of weights need to be stored/resident.
 
-These are screening tiers, not guaranteed minimum requirements. Actual quantized file size, KV cache, runtime buffers, context length and GPU backend determine whether a model fits.
+These are screening tiers, not guaranteed minimum requirements. Actual quantized file size, KV cache, runtime buffers, context length and GPU backend determine whether a model fits. Keep the distinction explicit in UI: 'Место на накопителе' is the model file size; 'ОЗУ при запуске' is measured/estimated separately and can be substantially higher.
 
 ## Model selection principles
 
