@@ -89,7 +89,7 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
         operationMutex.withLock {
         val path = modelPath ?: error("Сначала загрузите модель")
         require(engine.state.value.isModelLoaded) { "Локальная модель не загружена" }
-        require(maxTokens in 1..MAX_GENERATION_TOKENS) { "Лимит токенов должен быть от 1 до $MAX_GENERATION_TOKENS" }
+        require(maxTokens in 1..GenerationLimits.MAX_LOCAL_OUTPUT_TOKENS) { "Лимит токенов должен быть от 1 до $MAX_GENERATION_TOKENS" }
         val lastUserIndex = messages.indexOfLast { it.role == "user" }
         require(lastUserIndex >= 0) { "В истории нет пользовательского сообщения" }
         val previous = messages.take(lastUserIndex)
