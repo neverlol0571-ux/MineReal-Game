@@ -9,7 +9,10 @@ data class PlannedAgentTask(
 )
 
 object TaskPlanParser {
-    private val allowedRoles = setOf("lead", "architect", "engineer", "qa", "security")
+    private val allowedRoles = setOf(
+        "programmer_core", "programmer_ui", "programmer_integration",
+        "universal", "tester_functional", "tester_regression", "researcher"
+    )
 
     fun parse(raw: String): List<PlannedAgentTask> {
         require(raw.length <= 24000) { "План слишком большой" }
@@ -36,7 +39,9 @@ object TaskPlanParser {
             require(deps.distinct().size == deps.size) { "Повтор зависимости на этапе " + (index + 1) }
             result += PlannedAgentTask(role, prompt, deps)
         }
-        require(result.any { it.roleId == "qa" }) { "В плане отсутствует этап проверки качества" }
+        require(result.any { it.roleId == "tester_functional" || it.roleId == "tester_regression" }) {
+            "В плане отсутствует этап проверки качества"
+        }
         return result
     }
 }
