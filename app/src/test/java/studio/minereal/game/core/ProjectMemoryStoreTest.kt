@@ -62,6 +62,21 @@ class ProjectMemoryStoreTest {
         assertEquals(damagedContent, memoryFile.readText())
     }
 
+    @Test fun oversizedMemoryFileIsRejectedWithoutChangingOriginalData() {
+        val root = Files.createTempDirectory("minereal-memory-oversized").toFile()
+        val store = ProjectMemoryStore(root)
+        val memoryFile = java.io.File(root, "global.json")
+        // JSON whitespace is valid, allowing the file-size guard to be tested before parsing data.
+        val oversizedContent = "[" + " ".repeat(4 * 1024 * 1024) + "]"
+        memoryFile.writeText(oversizedContent)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            store.save(MemoryScope.GLOBAL, "New", "Do not replace existing data")
+        }
+        assertEquals(oversizedContent.length.toLong(), memoryFile.length())
+        assertEquals(oversizedContent, memoryFile.readText())
+    }
+
     @Test fun invalidProjectIdsAndOversizedEntriesAreRejected() {
         val store = ProjectMemoryStore(Files.createTempDirectory("minereal-memory-validation").toFile())
         assertThrows(IllegalArgumentException::class.java) {

@@ -132,11 +132,16 @@ class ProjectMemoryStore(private val root: File) {
         .put("createdAt", entry.createdAt).put("updatedAt", entry.updatedAt)
 
     private fun write(file: File, array: JSONArray) {
+        val serialized = array.toString(2).toByteArray(Charsets.UTF_8)
+        require(serialized.size.toLong() <= MAX_MEMORY_FILE_BYTES) {
+            "Сохранение превысило безопасный размер файла памяти; исходные данные сохранены"
+        }
         file.parentFile?.mkdirs()
-        val temp = File(file.parentFile, file.name + ".tmp")
+        // A unique temporary file prevents independent store instances from sharing one temp path.
+        val temp = File(file.parentFile, "${file.name}.${UUID.randomUUID()}.tmp")
         try {
             java.io.FileOutputStream(temp).use { stream ->
-                stream.write(array.toString(2).toByteArray(Charsets.UTF_8))
+                stream.write(serialized)
                 stream.fd.sync()
             }
             try {

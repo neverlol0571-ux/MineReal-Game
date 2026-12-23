@@ -96,10 +96,14 @@ private fun MineRealApp() {
     val messagesResult = remember(revision, selectedChatId) { runCatching { chats.messages(selectedChatId) } }
     val messages = messagesResult.getOrDefault(emptyList())
     val chatStorageError = sessionsResult.exceptionOrNull()?.message ?: messagesResult.exceptionOrNull()?.message
-    val visibleMemories = remember(revision, selectedProjectId, memoryForProject) {
-        if (memoryForProject && selectedProjectId.isNotBlank()) memoryStore.list(MemoryScope.PROJECT, selectedProjectId)
-        else if (!memoryForProject) memoryStore.list(MemoryScope.GLOBAL) else emptyList()
+    val memoriesResult = remember(revision, selectedProjectId, memoryForProject) {
+        runCatching {
+            if (memoryForProject && selectedProjectId.isNotBlank()) memoryStore.list(MemoryScope.PROJECT, selectedProjectId)
+            else if (!memoryForProject) memoryStore.list(MemoryScope.GLOBAL) else emptyList()
+        }
     }
+    val visibleMemories = memoriesResult.getOrDefault(emptyList())
+    val memoryStorageError = memoriesResult.exceptionOrNull()?.message
     val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) scope.launch {
             notice = withContext(Dispatchers.IO) { modelCatalog.importModel(uri) }
@@ -630,7 +634,9 @@ private fun MineRealApp() {
                         (!memoryForProject || selectedProjectId.isNotBlank()), modifier = Modifier.fillMaxWidth()) {
                         Text("Сохранить заметку")
                     }
-                    if (visibleMemories.isEmpty()) {
+                    if (memoryStorageError != null) {
+                        InfoCard("Не удалось прочитать файл памяти", "$memoryStorageError. Существующий файл не изменён. Проверь резервную копию или восстанови данные перед повторным сохранением.")
+                    } else if (visibleMemories.isEmpty()) {
                         InfoCard("Память пока пуста", if (memoryForProject) "Выбери проект и добавь заметку, относящуюся только к нему." else "Добавь глобальные сведения, которые должны учитываться в разных чатах.")
                     }
                     visibleMemories.forEach { entry ->
