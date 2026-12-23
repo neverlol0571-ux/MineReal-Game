@@ -11,11 +11,6 @@ import java.net.URL
 import java.net.URI
 import java.io.ByteArrayOutputStream
 
-/** Supplies a short-lived app session token issued by the trusted MineReal backend. */
-fun interface GatewaySessionTokenProvider {
-    fun currentToken(): String?
-}
-
 /**
  * Remote development adapter. The upstream OpenAI secret is NEVER sent to this app.
  * The configured HTTPS gateway authenticates the app session and calls OpenAI Responses
@@ -23,9 +18,7 @@ fun interface GatewaySessionTokenProvider {
  * contract and intentionally does not expose provider credentials to Android.
  */
 class RemoteDevelopmentGateway(
-    private val gatewayBaseUrl: String,
-    private val modelId: String,
-    private val tokenProvider: GatewaySessionTokenProvider,
+    private val settingsProvider: RemoteGatewaySettingsProvider,
     private val conversations: ConversationStore,
     private val connectTimeoutMs: Int = 15_000,
     private val readTimeoutMs: Int = 90_000
@@ -39,14 +32,17 @@ class RemoteDevelopmentGateway(
         require(sessionId.isNotBlank()) { "Не выбрана сессия" }
         require(prompt.isNotBlank() && prompt.length <= 48_000) { "Запрос пустой или слишком большой" }
         require(maxTokens in 1..8192) { "Недопустимый лимит ответа" }
-        val baseUri = runCatching { URI(gatewayBaseUrl) }.getOrNull()
+        val settings = settingsProvider.current()
+        require(settings.enabled) { "Удалённый режим разработки выключен" }
+        val baseUri = runCatching { URI(settings.baseUrl) }.getOrNull()
         require(baseUri != null && baseUri.scheme.equals("https", true) &&
             !baseUri.host.isNullOrBlank() && baseUri.userInfo == null && baseUri.query == null && baseUri.fragment == null) {
             "Удалённый шлюз должен использовать корректный HTTPS-адрес без встроенных учётных данных"
         }
         val base = baseUri.toURL()
-        val token = tokenProvider.currentToken()?.trim().orEmpty()
-        require(token.isNotBlank() && token.length <= 4096) { "Нет действующего токена сессии MineReal Gateway" }
+        val token = settings.sessionToken?.trim().orEmpty()
+        require(token.isNotBlank() && token.length in 32..4096) { "Нет действующего токена сессии MineReal Gateway" }
+        require(settings.modelId.isNotBlank()) { "Не указана удалённая модель" }
 
         val history = conversations.messages(sessionId).takeLast(32)
         val messages = JSONArray()
@@ -57,7 +53,7 @@ class RemoteDevelopmentGateway(
         }
         messages.put(JSONObject().put("role", "user").put("content", prompt))
         val payload = JSONObject()
-            .put("model", modelId)
+            .put("model", settings.modelId)
             .put("input", messages)
             .put("max_output_tokens", maxTokens)
             .put("project_id", projectId ?: JSONObject.NULL)
