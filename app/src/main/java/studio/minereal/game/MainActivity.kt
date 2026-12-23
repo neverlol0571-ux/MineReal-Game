@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -446,7 +447,7 @@ private fun MineRealApp() {
                     }
                     OutlinedTextField(apiBaseUrl, { apiBaseUrl = it }, Modifier.fillMaxWidth(), label = { Text("HTTPS API URL") }, singleLine = true)
                     OutlinedTextField(apiModel, { apiModel = it }, Modifier.fillMaxWidth(), label = { Text("Название модели") }, singleLine = true)
-                    OutlinedTextField(apiKeyInput, { apiKeyInput = it }, Modifier.fillMaxWidth(), label = { Text("Новый API-ключ") }, singleLine = true)
+                    OutlinedTextField(apiKeyInput, { apiKeyInput = it }, Modifier.fillMaxWidth(), label = { Text("Новый API-ключ") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
                     Button(onClick = {
                         runCatching {
                             RemoteProviderSettings(apiProvider, apiBaseUrl, apiModel).save(context)
