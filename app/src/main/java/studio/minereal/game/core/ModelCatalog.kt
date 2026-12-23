@@ -9,6 +9,35 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.UUID
 
+/**
+ * Copies a model stream without allowing the selected file to exceed either the configured
+ * catalog budget or the free-space snapshot. The caller owns and closes both streams.
+ */
+internal fun copyModelStreamBounded(
+    input: java.io.InputStream,
+    output: java.io.OutputStream,
+    maxBytes: Long,
+    availableBytes: Long,
+    bufferSize: Int = 1024 * 1024
+): Long {
+    require(maxBytes >= 0L && availableBytes >= 0L) { "Некорректный лимит копирования" }
+    require(bufferSize > 0) { "Некорректный размер буфера" }
+    val limit = minOf(maxBytes, availableBytes)
+    val buffer = ByteArray(bufferSize)
+    var copied = 0L
+    while (true) {
+        val count = input.read(buffer)
+        if (count < 0) break
+        require(count.toLong() <= limit - copied) {
+            if (maxBytes <= availableBytes) "Файл превышает лимит хранилища моделей"
+            else "Недостаточно свободного места во внутреннем хранилище"
+        }
+        output.write(buffer, 0, count)
+        copied += count
+    }
+    return copied
+}
+
 data class LocalModelFile(
     val name: String,
     val path: String,
@@ -65,20 +94,12 @@ class ModelCatalog(private val context: Context) {
             val remainingBudget = quotaBytes - alreadyUsed
             context.contentResolver.openInputStream(uri)?.use { input ->
                 FileOutputStream(staging).use { output ->
-                    val buffer = ByteArray(1024 * 1024)
-                    var copied = 0L
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        require(count.toLong() <= remainingBudget - copied) {
-                            "Импорт остановлен: файл превышает оставшийся лимит хранилища моделей (${storageBudgetGb} ГБ)."
-                        }
-                        require(count.toLong() <= dir.usableSpace - copied) {
-                            "Недостаточно свободного места во внутреннем хранилище устройства."
-                        }
-                        output.write(buffer, 0, count)
-                        copied += count
-                    }
+                    copyModelStreamBounded(
+                        input = input,
+                        output = output,
+                        maxBytes = remainingBudget,
+                        availableBytes = dir.usableSpace
+                    )
                     output.fd.sync()
                 }
             } ?: error("Не удалось прочитать файл")
