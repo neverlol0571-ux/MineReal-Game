@@ -8,6 +8,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -102,11 +104,16 @@ private fun VisionApp() {
                     androidx.compose.material3.Icon(Icons.Default.PhotoLibrary, null)
                     Text(if (selected == null) "  Выбрать фотографию" else "  Выбрать другое фото")
                 }
-                if (selected != null) {
+                selected?.let { photoUri ->
                     Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF211B30))) {
-                        Column(Modifier.padding(14.dp)) {
-                            Text("Фотография выбрана", fontWeight = FontWeight.SemiBold)
-                            Text(selected.toString().takeLast(70), color = Color(0xFFB7AFC5), style = MaterialTheme.typography.bodySmall)
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AsyncImage(
+                                model = photoUri,
+                                contentDescription = "Выбранная фотография",
+                                modifier = Modifier.fillMaxWidth().height(220.dp),
+                                contentScale = ContentScale.Crop
+                            )
+                            Text("Фотография готова к анализу", fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
