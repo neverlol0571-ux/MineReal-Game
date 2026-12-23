@@ -76,7 +76,7 @@ class LocalTaskExecutionService(
                             (entry.path.endsWith(".md", true) ||
                              ((task.roleId == "tester_functional" || task.roleId == "tester_regression") && (entry.path.endsWith(".kt", true) ||
                               entry.path.endsWith(".java", true) || entry.path.endsWith(".gradle.kts", true) ||
-                              entry.path.endsWith(".gradle", true) || entry.path.endsWith(".xml", true)))
+                              entry.path.endsWith(".gradle", true) || entry.path.endsWith(".xml", true))))
                     }.take(if (task.roleId == "tester_functional" || task.roleId == "tester_regression") 5 else 2)
                     var budget = if (task.roleId == "tester_functional" || task.roleId == "tester_regression") 18000 else 8000
                     relevant.forEach { entry ->
