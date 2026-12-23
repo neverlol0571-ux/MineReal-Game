@@ -30,7 +30,7 @@ class RemoteDevelopmentGateway(
         projectId: String?
     ): Flow<String> = flow {
         require(sessionId.isNotBlank()) { "Не выбрана сессия" }
-        require(prompt.isNotBlank() && prompt.length <= 48_000) { "Запрос пустой или слишком большой" }
+        require(prompt.isNotBlank() && prompt.length <= MAX_PROMPT_CHARS) { "Запрос пустой или слишком большой" }
         require(maxTokens in 1..8192) { "Недопустимый лимит ответа" }
         val settings = settingsProvider.current()
         require(settings.enabled) { "Удалённый режим разработки выключен" }
@@ -44,12 +44,25 @@ class RemoteDevelopmentGateway(
         require(token.isNotBlank() && token.length in 32..4096) { "Нет действующего токена сессии MineReal Gateway" }
         require(settings.modelId.isNotBlank()) { "Не указана удалённая модель" }
 
-        val history = conversations.messages(sessionId).takeLast(32)
-        val messages = JSONArray()
-        history.forEach { message ->
-            if (message.role == "user" || message.role == "assistant") {
-                messages.put(JSONObject().put("role", message.role).put("content", message.text.take(12_000)))
+        // Keep the entire UTF-8 JSON request below the gateway's 64 KiB cap,
+        // including Cyrillic text and JSON escaping. Preserve the newest history.
+        var historyBudget = MAX_HISTORY_CHARS
+        val selectedHistory = conversations.messages(sessionId)
+            .asReversed()
+            .asSequence()
+            .filter { it.role == "user" || it.role == "assistant" }
+            .mapNotNull { message ->
+                if (historyBudget <= 0) return@mapNotNull null
+                val content = message.text.take(minOf(MAX_HISTORY_MESSAGE_CHARS, historyBudget))
+                historyBudget -= content.length
+                if (content.isBlank()) null else message.role to content
             }
+            .toList()
+            .asReversed()
+
+        val messages = JSONArray()
+        selectedHistory.forEach { (role, content) ->
+            messages.put(JSONObject().put("role", role).put("content", content))
         }
         messages.put(JSONObject().put("role", "user").put("content", prompt))
         val payload = JSONObject()
@@ -57,6 +70,10 @@ class RemoteDevelopmentGateway(
             .put("input", messages)
             .put("max_output_tokens", maxTokens)
             .put("project_id", projectId ?: JSONObject.NULL)
+        val payloadBytes = payload.toString().toByteArray(Charsets.UTF_8)
+        require(payloadBytes.size <= MAX_REQUEST_BYTES) {
+            "Контекст диалога слишком велик для безопасной отправки в шлюз"
+        }
         val endpoint = URL(base.toString().trimEnd('/') + "/v1/development/generate")
         val answer = withContext(Dispatchers.IO) {
             val connection = endpoint.openConnection() as HttpURLConnection
@@ -65,10 +82,11 @@ class RemoteDevelopmentGateway(
                 connection.readTimeout = readTimeoutMs
                 connection.requestMethod = "POST"
                 connection.doOutput = true
+                connection.setFixedLengthStreamingMode(payloadBytes.size)
                 connection.setRequestProperty("Authorization", "Bearer $token")
                 connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 connection.setRequestProperty("Accept", "application/json")
-                connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                connection.outputStream.use { it.write(payloadBytes) }
                 val code = connection.responseCode
                 val stream = if (code in 200..299) connection.inputStream else connection.errorStream
                 val body = stream?.use { input ->
@@ -104,5 +122,11 @@ class RemoteDevelopmentGateway(
         emit(answer)
     }
 
-    private companion object { const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024 }
+    private companion object {
+        const val MAX_PROMPT_CHARS = 12_000
+        const val MAX_HISTORY_CHARS = 6_000
+        const val MAX_HISTORY_MESSAGE_CHARS = 3_000
+        const val MAX_REQUEST_BYTES = 64 * 1024
+        const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+    }
 }
