@@ -15,6 +15,7 @@ import android.opengl.GLES20
 
 /** Read-only telemetry; never changes CPU/GPU clocks or Android thermal policy. */
 object DeviceMonitor {
+    private val cachedGpuInfo: Triple<String, String, String> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { probeGpu() }
     fun snapshot(context: Context): DeviceSnapshot {
         val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val info = ActivityManager.MemoryInfo()
@@ -35,7 +36,7 @@ object DeviceMonitor {
         val glEsVersion = runCatching {
             manager.deviceConfigurationInfo?.glEsVersion
         }.getOrNull()
-        val gpu = probeGpu()
+        val gpu = cachedGpuInfo
         val vulkanLevel = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 context.packageManager.hasSystemFeature("android.hardware.vulkan.level")
