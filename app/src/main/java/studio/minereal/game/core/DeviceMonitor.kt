@@ -9,6 +9,9 @@ import android.os.Debug
 import android.os.PowerManager
 import java.io.File
 import android.os.StatFs
+import android.opengl.EGL14
+import android.opengl.EGLConfig
+import android.opengl.GLES20
 
 /** Read-only telemetry; never changes CPU/GPU clocks or Android thermal policy. */
 object DeviceMonitor {
@@ -32,6 +35,7 @@ object DeviceMonitor {
         val glEsVersion = runCatching {
             manager.deviceConfigurationInfo?.glEsVersion
         }.getOrNull()
+        val gpu = probeGpu()
         val vulkanLevel = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 context.packageManager.hasSystemFeature("android.hardware.vulkan.level")
@@ -58,9 +62,35 @@ object DeviceMonitor {
             availableStorageBytes = storage?.availableBytes ?: 0L,
             openGlEsVersion = glEsVersion.orEmpty(),
             hasVulkanLevelFeature = vulkanLevel,
-            hasVulkanVersionFeature = vulkanVersion
+            hasVulkanVersionFeature = vulkanVersion,
+            gpuVendor = gpu.first,
+            gpuRenderer = gpu.second,
+            gpuVersion = gpu.third
         )
     }
+
+    /** Reads GL strings through a temporary off-screen EGL context; unavailable on some devices. */
+    private fun probeGpu(): Triple<String, String, String> = runCatching {
+        val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+        check(display != EGL14.EGL_NO_DISPLAY)
+        val versions = IntArray(2)
+        check(EGL14.eglInitialize(display, versions, 0, versions, 1))
+        val attrs = intArrayOf(EGL14.EGL_RENDERABLE_TYPE, 4, EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT, EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_NONE)
+        val configs = arrayOfNulls<EGLConfig>(1)
+        val count = IntArray(1)
+        check(EGL14.eglChooseConfig(display, attrs, 0, configs, 0, 1, count, 0) && count[0] > 0)
+        val surface = EGL14.eglCreatePbufferSurface(display, configs[0], intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0)
+        check(surface != EGL14.EGL_NO_SURFACE)
+        val context = EGL14.eglCreateContext(display, configs[0], EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0)
+        check(context != EGL14.EGL_NO_CONTEXT)
+        check(EGL14.eglMakeCurrent(display, surface, surface, context))
+        val result = Triple(GLES20.glGetString(GLES20.GL_VENDOR).orEmpty(), GLES20.glGetString(GLES20.GL_RENDERER).orEmpty(), GLES20.glGetString(GLES20.GL_VERSION).orEmpty())
+        EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+        EGL14.eglDestroyContext(display, context)
+        EGL14.eglDestroySurface(display, surface)
+        EGL14.eglTerminate(display)
+        result
+    }.getOrDefault(Triple("", "", ""))
 
     /** Best-effort descriptive CPU label; Android may redact or omit /proc/cpuinfo. */
     private fun readCpuSummary(): String = runCatching {

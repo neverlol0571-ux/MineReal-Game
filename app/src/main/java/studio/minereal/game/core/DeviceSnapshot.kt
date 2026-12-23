@@ -19,5 +19,8 @@ data class DeviceSnapshot(
     val availableStorageBytes: Long = 0,
     val openGlEsVersion: String = "",
     val hasVulkanLevelFeature: Boolean = false,
-    val hasVulkanVersionFeature: Boolean = false
+    val hasVulkanVersionFeature: Boolean = false,
+    val gpuVendor: String = "",
+    val gpuRenderer: String = "",
+    val gpuVersion: String = ""
 )
