@@ -147,11 +147,11 @@ private fun MineRealApp() {
     MaterialTheme(colorScheme = darkColorScheme(primary = themeColor(uiTheme.primary), secondary = themeColor(uiTheme.accent), background = themeColor(uiTheme.background), surface = themeColor(uiTheme.surface))) {
         CompositionLocalProvider(LocalCardRadius provides uiLayout.cardRadiusDp.dp) {
         Surface(Modifier.fillMaxSize(), color = themeColor(uiTheme.background)) {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(uiLayout.contentPaddingDp.dp), verticalArrangement = Arrangement.spacedBy(uiLayout.sectionGapDp.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(uiLayout.contentPaddingDp.coerceIn(12, 18).dp), verticalArrangement = Arrangement.spacedBy(uiLayout.sectionGapDp.coerceIn(8, 14).dp)) {
                 item {
                     Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(themeColor(uiTheme.gradientStart), themeColor(uiTheme.gradientEnd))), RoundedCornerShape(uiLayout.cardRadiusDp.dp)).padding(if (uiLayout.header == UiLayoutProfile.Header.HERO) 20.dp else 13.dp)) {
                         Text("MineReal-Game", fontSize = if (uiLayout.header == UiLayoutProfile.Header.HERO) 27.sp else 21.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                        Text("MineReal_Studio · Local AI Development Studio", color = Color(0xFFD4C8EB), fontSize = 12.sp)
+                        Text("MineReal_Studio · Text AI · Media AI · Game Studio", color = Color(0xFFD4C8EB), fontSize = 12.sp)
                         Spacer(Modifier.height(14.dp))
                         Text("Рабочая среда разработчика", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                         Text("Проекты, архивы, история чатов, настройки ресурсов и каталог локальных моделей.", color = Color(0xFFC7BED5))
@@ -168,7 +168,7 @@ private fun MineRealApp() {
                             Triple("video", "Видео", Icons.Filled.Movie),
                             Triple("device", "Нагрузка", Icons.Filled.Memory),
                             Triple("studio", "Студия", Icons.Filled.Code),
-                            Triple("settings", "Ещё", Icons.Filled.Settings)
+                            Triple("settings", "Настройки", Icons.Filled.Settings)
                         ).forEach { (key, label, icon) ->
                             NavigationBarItem(
                                 selected = selectedTab == key,
@@ -204,7 +204,8 @@ private fun MineRealApp() {
                 }
                 if (selectedTab == "studio") {
                 item {
-                    SectionTitle("ПРОЕКТЫ И АРХИВЫ")
+                    SectionTitle("GAME STUDIO · ПРОЕКТЫ И АРХИВЫ")
+                    InfoCard("Среда разработки", "Создание и развитие игр, Android-приложений, сайтов и Telegram-ботов. Проекты, файлы и задачи хранятся локально в приватной рабочей области.")
                     OutlinedTextField(projectName, { projectName = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Название проекта") })
                     Button(onClick = { workspace.createProject(projectName); projectName = ""; revision++ }, modifier = Modifier.fillMaxWidth()) { Text("Создать проект") }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -397,7 +398,8 @@ private fun MineRealApp() {
                 }
                 if (selectedTab == "chat") {
                 item {
-                    SectionTitle("ЛОКАЛЬНЫЕ ЧАТЫ")
+                    SectionTitle("ТЕКСТОВЫЙ ИИ · ЛОКАЛЬНЫЕ ЧАТЫ")
+                    InfoCard("Локальный текстовый помощник", "Отвечает на сообщения через выбранную GGUF-модель. История чатов и заметки сохраняются на устройстве.")
                     chatStorageError?.let { InfoCard("Проблема с историей чатов", "$it. Повреждённые файлы не перезаписывались; проверь хранилище перед дальнейшими изменениями.") }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { runCatching { chats.createSession() }.onSuccess { selectedChatId = it.id; revision++ }.onFailure { notice = it.message ?: "Не удалось создать чат" } }, modifier = Modifier.weight(1f)) { Text("Новый чат") }
@@ -704,8 +706,8 @@ private fun themeColor(hex: String): Color = Color(android.graphics.Color.parseC
     }
 }
 @Composable private fun InfoCard(title: String, description: String) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(LocalCardRadius.current)).padding(14.dp)) {
-        Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-        Text(description, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f), fontSize = 12.sp)
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(LocalCardRadius.current)).padding(horizontal = 13.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        Text(description, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f), fontSize = 11.sp, lineHeight = 17.sp)
     }
 }
