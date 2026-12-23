@@ -2,7 +2,7 @@
 
 ## Current status
 
-MineReal-Game currently runs local GGUF models through the Android llama.cpp runtime. The app has no OpenAI API client, no generic remote-chat provider, and no API-key settings screen. The existing `INTERNET` permission is used by the verified HTTPS model-artifact downloader; it does not mean that cloud inference is implemented.
+MineReal-Game currently runs local GGUF models through the Android llama.cpp runtime. Game Studio now has a remote-generation adapter and a self-hosted Node.js gateway implementation under `server/development-gateway`. The Android app sends requests only to that HTTPS gateway using a separate MineReal session token; the gateway holds the upstream OpenAI key in its server environment. The gateway must still be deployed and configured before remote requests can work.
 
 A string beginning with `sk-` resembles a secret API credential used by some API providers. The prefix and masked sample are not enough to establish that a key is genuine, active, correctly scoped, or compatible with a particular endpoint. Never test a user's key from source code, logs, commits, or chat messages.
 
@@ -36,4 +36,4 @@ A compatible integration must also configure the provider's documented base URL 
 6. Verify model availability through provider metadata or a harmless health check performed by the backend, never by inferring validity from the key's text shape.
 7. Add unit and integration tests using fake credentials before enabling the UI.
 
-**Conclusion:** `sk-...` is a recognizable key shape, but MineReal-Game does not yet support using OpenAI API keys for inference. This document records the safe integration boundary; it does not claim that a provider adapter or backend exists.
+**Conclusion:** MineReal-Game supports OpenAI Responses API requests for Game Studio through the private MineReal Gateway. The actual `sk-` secret is configured server-side only; the masked or example key string supplied in chat is not tested, stored, or embedded. The gateway and Android integration are committed, but deployment and an end-to-end live request have not yet been verified.
