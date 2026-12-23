@@ -56,9 +56,8 @@ class ProjectMemoryStore(private val root: File) {
         require(cleanTitle.length <= 100) { "Название заметки слишком длинное" }
         require(cleanContent.length <= 6000) { "Заметка превышает лимит 6000 символов" }
         val file = fileFor(scope, projectId)
-        // Never interpret a damaged file as an empty memory store during a write:
-        // that would silently replace the user's remaining recoverable data.
-        if (file.isFile) JSONArray(file.readText())
+        // list() checks the on-disk byte limit before reading or parsing the file.
+        // Any malformed or oversized existing data therefore aborts the write unchanged.
         val current = list(scope, projectId)
         require(current.size < 100) { "Достигнут лимит в 100 заметок для этого раздела" }
         val now = System.currentTimeMillis()
