@@ -47,6 +47,11 @@ class ModelLoadAdvisorTest {
         assertTrue(result.message.contains("не гарантирует"))
     }
 
+    @Test fun extremeRamMeasurementDoesNotOverflowIntoFalseHighRisk() {
+        val result = ModelLoadAdvisor.assess(1024, Long.MAX_VALUE, false, 0)
+        assertEquals(ModelLoadRisk.NORMAL, result.risk)
+    }
+
     @Test fun recommendsDeferringDuringLowMemoryOrCriticalThermalState() {
         assertEquals(
             ModelLoadRisk.DEFER,
