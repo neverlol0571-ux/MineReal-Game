@@ -13,7 +13,7 @@ data class TaskBatchResult(val completed: Int, val failed: Int, val remaining: I
 class LocalTaskExecutionService(
     private val orchestrator: StudioTaskOrchestrator,
     private val conversations: ConversationStore,
-    private val generation: GenerationCoordinator,
+    private val generation: TaskGenerationProvider,
     private val workspace: ProjectWorkspaceTools,
     backups: ProjectFileBackupStore,
     private val memory: ProjectMemoryStore
