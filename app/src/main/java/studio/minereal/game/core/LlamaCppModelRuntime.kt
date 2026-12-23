@@ -42,9 +42,16 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
     override suspend fun load(modelPath: String): Result<Unit> {
         return operationMutex.withLock {
             try {
-            require(File(modelPath).isFile && File(modelPath).canRead()) {
+            val modelFile = File(modelPath)
+            require(modelFile.isFile && modelFile.canRead()) {
                 "Файл GGUF недоступен для чтения"
             }
+            // Do a bounded header check before entering native code. A corrupt or
+            // unrelated file must never reach llama.cpp just because it has a .gguf name.
+            val header = withContext(Dispatchers.IO) {
+                GgufModelInspector.inspectHeader(modelFile)
+            }
+            require(header.valid) { "Некорректная модель GGUF: ${header.reason}" }
             val state = withTimeout(60_000) {
                 engine.state.first {
                     it is InferenceEngine.State.Initialized || it is InferenceEngine.State.Error
