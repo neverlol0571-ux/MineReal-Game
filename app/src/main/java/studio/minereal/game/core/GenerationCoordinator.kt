@@ -78,7 +78,7 @@ class GenerationCoordinator(
             var nativeGenerationStarted = false
             try {
                 require(prompt.isNotBlank()) { "Пустой запрос" }
-                require(maxTokens in 1..MAX_GENERATION_TOKENS) { "Лимит токенов должен быть от 1 до $MAX_GENERATION_TOKENS" }
+                require(maxTokens in 1..GenerationLimits.MAX_LOCAL_OUTPUT_TOKENS) { "Лимит токенов должен быть от 1 до $MAX_GENERATION_TOKENS" }
                 require(runtime.isLoaded && loadedPath != null) { "Сначала загрузите локальную модель" }
                 conversations.append(sessionId, "user", prompt)
                 mutableStatus.value = GenerationStatus(GenerationPhase.GENERATING, "Модель генерирует ответ")
