@@ -37,7 +37,8 @@ class ModelArtifactDownloader(
     ): File = withContext(Dispatchers.IO) {
         require(entry.validate() == null) { entry.validate() ?: "Некорректная запись каталога" }
         require(entry.format.equals("GGUF", ignoreCase = true)) { "Пока поддерживается только формат GGUF" }
-        require(entry.downloadBytes != null && entry.downloadBytes > 0L) { "Неизвестен точный размер модели" }
+        val expectedBytes = requireNotNull(expectedBytes) { "Неизвестен точный размер модели" }
+        require(expectedBytes > 0L) { "Неизвестен точный размер модели" }
 
         if (!modelDirectory.exists()) require(modelDirectory.mkdirs() || modelDirectory.isDirectory) {
             "Не удалось создать приватную папку моделей"
@@ -46,7 +47,7 @@ class ModelArtifactDownloader(
         val target = File(root, "${entry.id}.gguf")
         require(target.canonicalFile.parentFile == root) { "Некорректный путь установки модели" }
         require(!target.exists()) { "Модель с таким ID уже установлена" }
-        require(root.usableSpace >= entry.downloadBytes) { "Недостаточно свободного места для модели" }
+        require(root.usableSpace >= expectedBytes) { "Недостаточно свободного места для модели" }
 
         val staging = File(root, ".${entry.id}.${System.nanoTime()}.part")
         var connection: HttpURLConnection? = null
@@ -81,7 +82,7 @@ class ModelArtifactDownloader(
 
             val response = connection!!
             val advertisedLength = response.contentLengthLong
-            require(advertisedLength <= 0L || advertisedLength == entry.downloadBytes) {
+            require(advertisedLength <= 0L || advertisedLength == expectedBytes) {
                 "Размер ответа сервера не совпадает с каталогом"
             }
             val digest = MessageDigest.getInstance("SHA-256")
@@ -91,9 +92,16 @@ class ModelArtifactDownloader(
                     val buffer = ByteArray(1024 * 1024)
                     while (true) {
                         coroutineContext.ensureActive()
-                        val count = input.read(buffer)
+                        var count = input.read(buffer)
                         if (count < 0) break
-                        require(count.toLong() <= entry.downloadBytes - downloaded) {
+                        // Defensive fallback for unusual streams that return zero for a non-empty buffer.
+                        if (count == 0) {
+                            val singleByte = input.read()
+                            if (singleByte < 0) break
+                            buffer[0] = singleByte.toByte()
+                            count = 1
+                        }
+                        require(count.toLong() <= expectedBytes - downloaded) {
                             "Загрузка остановлена: файл больше заявленного размера"
                         }
                         require(count.toLong() <= root.usableSpace) {
@@ -102,13 +110,13 @@ class ModelArtifactDownloader(
                         output.write(buffer, 0, count)
                         digest.update(buffer, 0, count)
                         downloaded += count
-                        onProgress(ModelDownloadProgress(downloaded, entry.downloadBytes))
+                        onProgress(ModelDownloadProgress(downloaded, expectedBytes))
                     }
                     output.fd.sync()
                 }
             }
-            require(downloaded == entry.downloadBytes) {
-                "Загрузка неполная: получено $downloaded из ${entry.downloadBytes} байт"
+            require(downloaded == expectedBytes) {
+                "Загрузка неполная: получено $downloaded из ${expectedBytes} байт"
             }
             val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
             require(actualHash.equals(entry.sha256, ignoreCase = true)) {
@@ -122,7 +130,7 @@ class ModelArtifactDownloader(
             } catch (_: AtomicMoveNotSupportedException) {
                 Files.move(staging.toPath(), target.toPath())
             }
-            onProgress(ModelDownloadProgress(downloaded, entry.downloadBytes))
+            onProgress(ModelDownloadProgress(downloaded, expectedBytes))
             target
         } finally {
             connection?.disconnect()
