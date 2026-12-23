@@ -25,10 +25,11 @@ class LocalTaskExecutionService(
         require(goal.isNotBlank() && goal.length <= 8000) { "Опиши задачу (до 8000 символов)" }
         val chat = conversations.createSession("План разработки · " + goal.take(48))
         val request = """
-            Ты — планировщик разработки MineReal_Studio. Составь исполнимый план для одной локальной LLM, которая выполняет задачи строго последовательно.
+            Ты — планировщик команды MineReal_Studio из семи специализированных ролей. Составь исполнимый план для одной локальной LLM, которая выполняет задачи строго последовательно.
             Верни только JSON-массив от 3 до 8 объектов, без Markdown и пояснений.
-            Каждый объект имеет поля: "role" (lead, architect, engineer, qa, security), "task" (конкретное самостоятельное задание на русском), "dependsOn" (массив нулевых индексов только более ранних этапов).
-            Включи архитектурный этап, этап реализации и обязательный этап qa. Добавляй security, если задача затрагивает данные, сеть, разрешения или доверие.
+            Каждый объект имеет поля: "role" (programmer_core, programmer_ui, programmer_integration, universal, tester_functional, tester_regression, researcher), "task" (конкретное самостоятельное задание на русском), "dependsOn" (массив нулевых индексов только более ранних этапов).
+            Роли: programmer_core — логика и архитектура ядра; programmer_ui — Compose/UI и UX; programmer_integration — интеграции, хранение и взаимодействие модулей; universal — универсальный ведущий помощник уровня сильной coding-модели, анализирует задачу и сводит решения; tester_functional — функциональные и негативные проверки; tester_regression — регрессия, надёжность, приватность и границы безопасности; researcher — исследует варианты по доступным материалам проекта и знаниям модели, сравнивает компромиссы и не выдумывает внешние источники.
+            Включи реализацию и хотя бы один этап тестирования. Назначай роли по делу; используй все семь, когда масштаб задачи оправдывает это, но не создавай искусственные этапы ради количества.
             Каждый этап должен иметь проверяемый результат. Не заявляй о выполненных тестах или сборке. Не создавай циклических зависимостей.
             ЦЕЛЬ ПОЛЬЗОВАТЕЛЯ:
             $goal
@@ -70,11 +71,11 @@ class LocalTaskExecutionService(
                     val relevant = projectFiles.filter { entry ->
                         !entry.directory && entry.sizeBytes in 1..12000 &&
                             (entry.path.endsWith(".md", true) ||
-                             (task.roleId == "qa" && (entry.path.endsWith(".kt", true) ||
+                             ((task.roleId == "tester_functional" || task.roleId == "tester_regression") && (entry.path.endsWith(".kt", true) ||
                               entry.path.endsWith(".java", true) || entry.path.endsWith(".gradle.kts", true) ||
                               entry.path.endsWith(".gradle", true) || entry.path.endsWith(".xml", true))))
-                    }.take(if (task.roleId == "qa") 5 else 2)
-                    var budget = if (task.roleId == "qa") 18000 else 8000
+                    }.take(if (task.roleId == "tester_functional" || task.roleId == "tester_regression") 5 else 2)
+                    var budget = if (task.roleId == "tester_functional" || task.roleId == "tester_regression") 18000 else 8000
                     relevant.forEach { entry ->
                         if (budget > 0) {
                             val content = workspace.read(projectId, entry.path)
@@ -85,7 +86,7 @@ class LocalTaskExecutionService(
                         }
                     }
                 }
-                val qaEvidence = if (task.roleId == "qa") {
+                val qaEvidence = if (task.roleId == "tester_functional" || task.roleId == "tester_regression" || task.roleId == "researcher") {
                     val readiness = BuildReadinessAnalyzer(workspace).inspect(projectId).render()
                     val dependencies = ProjectDependencyAnalyzer(workspace).inspect(projectId).render()
                     "\nСТАТИЧЕСКАЯ ПРОВЕРКА РАБОЧЕЙ ОБЛАСТИ (не запускала код и тесты):\n" +
