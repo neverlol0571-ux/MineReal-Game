@@ -48,6 +48,7 @@ class RemoteDevelopmentGateway(
         // including Cyrillic text and JSON escaping. Preserve the newest history.
         var historyBudget = MAX_HISTORY_CHARS
         val selectedHistory = conversations.messages(sessionId)
+            .takeLast(MAX_HISTORY_MESSAGES)
             .asReversed()
             .asSequence()
             .filter { it.role == "user" || it.role == "assistant" }
@@ -124,6 +125,7 @@ class RemoteDevelopmentGateway(
 
     private companion object {
         const val MAX_PROMPT_CHARS = 12_000
+        const val MAX_HISTORY_MESSAGES = 32
         const val MAX_HISTORY_CHARS = 6_000
         const val MAX_HISTORY_MESSAGE_CHARS = 3_000
         const val MAX_REQUEST_BYTES = 64 * 1024
