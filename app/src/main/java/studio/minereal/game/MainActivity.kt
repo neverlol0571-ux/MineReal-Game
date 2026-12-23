@@ -1,6 +1,7 @@
 package studio.minereal.game
 
 import android.net.Uri
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -73,8 +74,9 @@ private fun MineRealApp() {
     var buildReadinessBusy by remember { mutableStateOf(false) }
     var prompt by remember { mutableStateOf("") }
     var chatInput by remember { mutableStateOf("") }
-    var selectedProjectId by remember { mutableStateOf("") }
-    var selectedChatId by remember { mutableStateOf("") }
+    val uiStatePrefs = remember { context.getSharedPreferences("ui_state", Context.MODE_PRIVATE) }
+    var selectedProjectId by remember { mutableStateOf(uiStatePrefs.getString("selected_project_id", "").orEmpty()) }
+    var selectedChatId by remember { mutableStateOf(uiStatePrefs.getString("selected_chat_id", "").orEmpty()) }
     var uiTheme by remember { mutableStateOf(runCatching { uiEvolution.current() }.getOrDefault(UiTheme.DEFAULT)) }
     var uiLayout by remember { mutableStateOf(runCatching { uiLayoutEvolution.current() }.getOrDefault(UiLayoutProfile.DEFAULT)) }
     var automaticUiEvolution by remember { mutableStateOf(runCatching { uiEvolution.isAutomaticEnabled() }.getOrDefault(true)) }
@@ -132,7 +134,13 @@ private fun MineRealApp() {
         if (projects.none { it.id == selectedProjectId }) selectedProjectId = projects.firstOrNull()?.id.orEmpty()
     }
     LaunchedEffect(sessions) {
-        if (selectedChatId.isBlank() && sessions.isNotEmpty()) selectedChatId = sessions.first().id
+        if (sessions.none { it.id == selectedChatId }) selectedChatId = sessions.firstOrNull()?.id.orEmpty()
+    }
+    LaunchedEffect(selectedProjectId) {
+        uiStatePrefs.edit().putString("selected_project_id", selectedProjectId).apply()
+    }
+    LaunchedEffect(selectedChatId) {
+        uiStatePrefs.edit().putString("selected_chat_id", selectedChatId).apply()
     }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = themeColor(uiTheme.primary), secondary = themeColor(uiTheme.accent), background = themeColor(uiTheme.background), surface = themeColor(uiTheme.surface))) {
@@ -187,9 +195,9 @@ private fun MineRealApp() {
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         MetricCard("Память процесса", "${snapshot.processPssMb} МБ", Modifier.weight(1f))
-                        MetricCard("Нагрев Android", thermalLabel(snapshot.thermalStatus), Modifier.weight(1f))
+                        MetricCard("Температура аккумулятора", snapshot.batteryTemperatureCelsius?.let { String.format(java.util.Locale.US, "%.1f °C", it) } ?: "Нет данных", Modifier.weight(1f))
                     }
-                    InfoCard("Адаптивный режим: ${decision.mode}", "${decision.reason}. Параллельных агентов: ${decision.maxConcurrentAgents}; лимит ответа: ${decision.generationTokenLimit} токенов.")
+                    InfoCard("Адаптивный режим: ${decision.mode}", "${decision.reason}. Уровень thermal status Android: ${snapshot.thermalStatus.takeIf { it >= 0 }?.let { "$it/6" } ?: "недоступен"}. Параллельных агентов: ${decision.maxConcurrentAgents}; лимит ответа: ${decision.generationTokenLimit} токенов.")
                     Text("Мониторинг только читает телеметрию. Бюджет ОЗУ и FPS — целевые настройки, а не резервирование или гарантия.", color = Color.Gray, fontSize = 11.sp)
                 }
                 }
@@ -299,7 +307,7 @@ private fun MineRealApp() {
                                 dismissButton = { TextButton(onClick = { rollbackCandidate = null }) { Text("Отмена") } }
                             )
                         }
-                        Text("Редактор работает только внутри приватной папки выбранного проекта. Лимит записи — 256 КБ за файл.", color = Color.Gray, fontSize = 11.sp)
+                        Text("Game Studio: проекты приложений, игр, сайтов и ботов. Редактор работает только внутри приватной папки выбранного проекта. Лимит записи — 256 КБ за файл.", color = Color.Gray, fontSize = 11.sp)
                     } else InfoCard("Сначала выбери проект", "Файловая среда привязана к выбранному проекту.")
                 }
                 }
@@ -379,8 +387,8 @@ private fun MineRealApp() {
 
                 if (selectedTab == "video") {
                     item {
-                        SectionTitle("ГЕНЕРАЦИЯ ВИДЕО")
-                        InfoCard("Отдельная модель для видео", "Для генерации видео нужна специализированная видеомодель и отдельный runtime. Текущий движок llama.cpp загружает текстовые GGUF-модели и не умеет создавать видео.")
+                        SectionTitle("МЕДИА · ИЗОБРАЖЕНИЯ И ВИДЕО")
+                        InfoCard("Отдельный мультимодальный ИИ", "Целевой режим будет включать анализ изображений, создание изображений и генерацию видео. Для этого нужны отдельные совместимые модели и runtime; текущая текстовая GGUF-модель llama.cpp эти задачи не выполняет.")
                         InfoCard("Качество и устройство", "Качественная генерация видео обычно требует очень больших моделей, значительной видеопамяти и специализированного GPU-стека. На телефоне локальный запуск может быть недоступен или крайне медленным; проверка совместимости будет обязательной.")
                         InfoCard("Переключение режимов", "Видеорежим будет выгружать текстовую модель перед загрузкой совместимой видеомодели, чтобы не держать обе тяжёлые модели в памяти одновременно. Сейчас видеомодуль ещё не подключён — кнопка генерации не будет имитировать готовый результат.")
                         Text("Сеть выключена по умолчанию. Облачный видеосервис можно будет подключать только отдельным явным переключателем; локальный режим останется доступен.", color = Color(0xFFFFC58A), fontSize = 11.sp)
@@ -586,14 +594,24 @@ private fun MineRealApp() {
                     SectionTitle("РЕСУРСЫ И СЕТЬ")
                     InfoCard("Бюджет памяти: $memoryBudget ГБ", "Целевое ограничение планировщика. Android может завершить или ограничить процесс.")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { memoryBudget = (memoryBudget - 1).coerceAtLeast(4); config.memoryBudgetGb = memoryBudget }) { Text("−") }
-                        OutlinedButton(onClick = { memoryBudget = (memoryBudget + 1).coerceAtMost(8); config.memoryBudgetGb = memoryBudget }) { Text("+") }
+                        OutlinedButton(onClick = { memoryBudget = (memoryBudget - 1).coerceAtLeast(4) }) { Text("−") }
+                        OutlinedButton(onClick = { memoryBudget = (memoryBudget + 1).coerceAtMost(8) }) { Text("+") }
                     }
                     InfoCard("Цель производительности: $targetFps FPS", "Это цель адаптации, не гарантия фактической частоты кадров.")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { targetFps = (targetFps - 5).coerceAtLeast(15); config.performanceTargetFps = targetFps }) { Text("−5") }
-                        OutlinedButton(onClick = { targetFps = (targetFps + 5).coerceAtMost(60); config.performanceTargetFps = targetFps }) { Text("+5") }
+                        OutlinedButton(onClick = { targetFps = (targetFps - 5).coerceAtLeast(15) }) { Text("−5") }
+                        OutlinedButton(onClick = { targetFps = (targetFps + 5).coerceAtMost(60) }) { Text("+5") }
                     }
+                    Button(onClick = {
+                        runCatching {
+                            config.memoryBudgetGb = memoryBudget
+                            config.performanceTargetFps = targetFps
+                            check(config.memoryBudgetGb == memoryBudget && config.performanceTargetFps == targetFps) { "Настройки не подтвердились при чтении" }
+                        }.onSuccess {
+                            notice = "Применено: бюджет ${config.memoryBudgetGb} ГБ · цель ${config.performanceTargetFps} FPS"
+                        }.onFailure { notice = it.message ?: "Не удалось применить настройки" }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Подтвердить и применить настройки") }
+                    Text("Сохранённые значения: ${config.memoryBudgetGb} ГБ · ${config.performanceTargetFps} FPS. Это настройки планировщика, а не системное резервирование.", color = Color(0xFFBDB4CA), fontSize = 11.sp)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Разрешить сетевые инструменты", color = Color.White)
                         Switch(checked = networkEnabled, onCheckedChange = { networkEnabled = it; config.allowNetworkTools = it })
@@ -663,17 +681,6 @@ private fun MineRealApp() {
         }
         }
     }
-}
-
-private fun thermalLabel(status: Int): String = when (status) {
-    0 -> "Норма"
-    1 -> "Незначительный"
-    2 -> "Умеренный"
-    3 -> "Сильный"
-    4 -> "Критический"
-    5 -> "Аварийный"
-    6 -> "Выключение"
-    else -> "Нет данных"
 }
 
 private fun themeColor(hex: String): Color = Color(android.graphics.Color.parseColor(hex))
