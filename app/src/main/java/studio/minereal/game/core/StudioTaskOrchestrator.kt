@@ -51,13 +51,26 @@ class StudioTaskOrchestrator internal constructor(private val root: File) {
     @Volatile var eventLogWarning: String? = null
         private set
 
+    /** Seven logical roles share one native model context and therefore run sequentially. */
     val residentAgents: List<AgentSlot> = listOf(
-        AgentSlot("lead", "Главный разработчик"),
-        AgentSlot("architect", "Архитектор"),
-        AgentSlot("engineer", "Инженер"),
-        AgentSlot("qa", "Тестировщик"),
-        AgentSlot("security", "Специалист безопасности")
+        AgentSlot("programmer_core", "Программист · ядро"),
+        AgentSlot("programmer_ui", "Программист · интерфейс"),
+        AgentSlot("programmer_integration", "Программист · интеграция"),
+        AgentSlot("universal", "Универсальный помощник"),
+        AgentSlot("tester_functional", "Тестировщик · функции"),
+        AgentSlot("tester_regression", "Тестировщик · регрессия и безопасность"),
+        AgentSlot("researcher", "Исследователь")
     )
+
+    /** Map persisted identifiers from older app versions without losing queued work. */
+    private fun migrateRoleId(roleId: String): String = when (roleId) {
+        "lead" -> "universal"
+        "architect" -> "researcher"
+        "engineer" -> "programmer_core"
+        "qa" -> "tester_functional"
+        "security" -> "tester_regression"
+        else -> roleId
+    }
 
     @Synchronized
     private fun read(): JSONArray {
@@ -97,7 +110,7 @@ class StudioTaskOrchestrator internal constructor(private val root: File) {
         val id = o.getString("id")
         val projectId = o.getString("projectId")
         val prompt = o.getString("prompt")
-        val roleId = o.getString("roleId")
+        val roleId = migrateRoleId(o.getString("roleId"))
         val state = try { StudioTaskState.valueOf(o.getString("state")) } catch (error: Exception) {
             throw IOException("Неизвестное состояние задачи $id; исходный файл сохранён", error)
         }
@@ -208,7 +221,7 @@ class StudioTaskOrchestrator internal constructor(private val root: File) {
     }
 
     @Synchronized
-    fun enqueue(projectId: String, prompt: String, roleId: String = "lead", dependencies: List<String> = emptyList()): StudioTask {
+    fun enqueue(projectId: String, prompt: String, roleId: String = "universal", dependencies: List<String> = emptyList()): StudioTask {
         require(projectId.isNotBlank()) { "Не указан проект" }
         require(prompt.isNotBlank()) { "Описание задачи пустое" }
         require(residentAgents.any { it.roleId == roleId }) { "Неизвестная роль агента" }
