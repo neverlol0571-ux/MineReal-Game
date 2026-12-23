@@ -45,11 +45,15 @@ data class ModelLibraryEntry(
         if (!id.matches(Regex("[a-zA-Z0-9._-]{1,120}"))) return "Некорректный ID модели"
         if (displayName.isBlank() || publisher.isBlank()) return "Не указано имя модели или издатель"
         if (!parametersBillions.isFinite() || parametersBillions <= 0.0) return "Некорректное число параметров"
-        if (downloadBytes != null && downloadBytes <= 0L) return "Некорректный размер файла"
-        if (estimatedRamMb != null && estimatedRamMb <= 0) return "Некорректная оценка ОЗУ"
+        if (downloadBytes == null || downloadBytes <= 0L) return "Не указан точный размер файла"
+        if (estimatedRamMb == null || estimatedRamMb <= 0) return "Не указана оценка требуемой ОЗУ"
         if (contextLength != null && contextLength <= 0) return "Некорректный контекст"
         if (architecture.isBlank() || license.isBlank() || sourceName.isBlank()) return "Не заполнены сведения об архитектуре, лицензии или источнике"
-        if (!downloadUrl.startsWith("https://", true)) return "Разрешены только HTTPS-источники"
+        val sourceUri = runCatching { java.net.URI(downloadUrl) }.getOrNull()
+        if (!downloadUrl.startsWith("https://", true) || !sourceUri?.scheme.equals("https", true) ||
+            sourceUri.host.isNullOrBlank() || sourceUri.userInfo != null) {
+            return "Разрешён только корректный HTTPS-адрес без встроенных учётных данных"
+        }
         if (!sha256.matches(Regex("[a-fA-F0-9]{64}"))) return "Нет корректной SHA-256 контрольной суммы"
         return null
     }
@@ -121,4 +125,15 @@ data class ModelRuntimeToggle(
             "Нельзя включить модель до полной загрузки и проверки"
         else -> null
     }
+
+    /** Disabling changes runtime availability only; installed weights remain untouched. */
+    fun setEnabled(value: Boolean): Result<ModelRuntimeToggle> {
+        val updated = copy(enabled = value)
+        val error = updated.validate()
+        return if (error == null) Result.success(updated) else Result.failure(IllegalStateException(error))
+    }
+
+    /** A removed/corrupt artifact cannot remain enabled in the persisted selection. */
+    fun withInstallState(state: ModelInstallState): ModelRuntimeToggle =
+        copy(installState = state, enabled = enabled && state == ModelInstallState.INSTALLED)
 }
