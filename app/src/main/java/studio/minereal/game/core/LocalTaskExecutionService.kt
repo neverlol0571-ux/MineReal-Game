@@ -55,11 +55,14 @@ class LocalTaskExecutionService(
                 val chat = conversations.createSession("Задача ${task.id.take(8)} · ${task.roleId}")
                 val role = orchestrator.residentAgents.first { it.roleId == task.roleId }
                 val instruction = when (task.roleId) {
-                    "architect" -> "Роль: архитектор. Сформируй архитектуру, компоненты, интерфейсы и риски."
-                    "engineer" -> "Роль: инженер. Предложи конкретную реализацию, файлы, алгоритмы и кодовые фрагменты при необходимости."
-                    "qa" -> "Роль: тестировщик. Составь проверяемые сценарии, критерии приёмки, негативные и регрессионные проверки."
-                    "security" -> "Роль: специалист безопасности. Проверь границы доверия, приватность, разрешения, ввод и безопасные ограничения."
-                    else -> "Роль: главный разработчик. Скоординируй решение, сформируй итоговый план и критерии готовности."
+                    "programmer_core" -> "Роль: программист ядра. Проектируй и реализуй бизнес-логику, модели данных, алгоритмы и устойчивые API модулей."
+                    "programmer_ui" -> "Роль: программист интерфейса. Реализуй Compose UI, состояния, доступность, адаптивность и понятные UX-сценарии."
+                    "programmer_integration" -> "Роль: программист интеграции. Соедини модули, хранилища и API; проверь обработку ошибок, совместимость и миграции."
+                    "universal" -> "Роль: универсальный помощник и ведущий разработчик. Анализируй задачу целиком, сравнивай решения, координируй роли и формируй согласованный результат."
+                    "tester_functional" -> "Роль: функциональный тестировщик. Подготовь позитивные, негативные и граничные сценарии, критерии приёмки и воспроизводимые проверки."
+                    "tester_regression" -> "Роль: тестировщик регрессии и безопасности. Ищи побочные эффекты, нарушения совместимости, проблемы надёжности, приватности и границ доверия."
+                    "researcher" -> "Роль: исследователь. Изучи доступные файлы и документацию проекта, сравни варианты, ограничения и риски. Не выдумывай источники или результаты внешнего поиска."
+                    else -> "Роль агента. Выполни назначенную задачу и явно обозначь ограничения."
                 }
                 val memoryContext = memory.contextForProject(projectId).take(7000)
                 // A failed directory listing must stop this task. Treating an I/O
@@ -156,7 +159,7 @@ class LocalTaskExecutionService(
                         task.id,
                         failureText,
                         retry = diagnostic.kind.retryable,
-                        retryRoleId = if (diagnostic.retryAsEngineer) "engineer" else task.roleId
+                        retryRoleId = if (diagnostic.retryAsEngineer) "programmer_core" else task.roleId
                     )
                 } catch (ledgerError: Throwable) {
                     // Do not hide a failed durable transition: the caller must know
