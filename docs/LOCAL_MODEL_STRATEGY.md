@@ -8,13 +8,13 @@ Target device class: Android ARM64 phone with around 12 GB physical RAM, but the
 
 | Role | Initial model family to evaluate | Policy |
 |---|---|---|
-| Lead developer / principal programmer | Qwen2.5-Coder 7B Instruct Q4_K_M; compare with Qwen3 4B Instruct for general reasoning | First candidate only if measured free RAM, context and runtime benchmark pass. Give this role the largest context and scheduling priority. |
+| Lead developer / principal programmer | Qwen2.5-Coder 3B Instruct Q4_K_M (about 2.1 GB weights); promote to Qwen2.5-Coder 7B Instruct Q4_K_M (about 4.68 GB weights) only when measured free RAM has enough additional headroom for KV cache and runtime buffers | 3B is the phone default. Give the lead role the largest context and scheduling priority. The 7B weights alone exceed the roughly 4 GB free RAM shown in the user's device screenshot, so it is not the safe initial choice. |
 | Three programmers | Reuse the lead model sequentially; optionally a smaller Qwen2.5-Coder 3B or DeepSeek-Coder 1.3B GGUF for narrow tasks | Do not keep three copies loaded. Specialize prompts and tool permissions by role. |
-| Universal assistant | DeepSeek-Coder-V2-Lite is a desktop-class comparison candidate, not a phone default; on phone use the loaded lead model or a smaller compatible general model | Do not mistake active MoE parameters for total resident model size. |
+| Universal assistant | DeepSeek-Coder-V2-Lite (16B total) is not a phone default; on phone use the loaded lead model rather than keeping a separate DeepSeek model resident | Do not mistake active MoE parameters for total resident model size. |
 | Two testers | Reuse the lead model for code review and pair it with deterministic tests, linters and static analyzers | A language model does not replace executable tests. |
 | Researcher | Use a compact general model when offline; optional network research only after explicit user opt-in | Research should be scheduled, bounded and cancellable. |
 
-Phone selection rule: start with a small safe context and benchmark load time, tokens/sec, peak process memory, thermal response and a representative coding task. Promote a larger quantization only if the device remains stable with OS headroom. The app must not auto-download a model.
+Phone selection rule: start with Qwen2.5-Coder-3B Q4_K_M and a small safe context, then benchmark load time, tokens/sec, peak process memory, thermal response and a representative coding task. The official GGUF catalog lists this quantization at about 2.1 GB; 7B Q4_K_M is about 4.68 GB before runtime overhead. See the official model cards before importing: Qwen2.5-Coder-3B-Instruct-GGUF and Qwen2.5-Coder-7B-Instruct-GGUF. Promote a larger quantization only if the device remains stable with OS headroom. The app must not auto-download a model.
 
 ## Windows desktop (future)
 
