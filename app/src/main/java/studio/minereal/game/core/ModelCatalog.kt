@@ -21,6 +21,10 @@ data class LocalModelFile(
 /** Private model-file catalog. Import and integrity metadata only; no inference is implied. */
 class ModelCatalog(private val context: Context) {
     private val dir = File(context.filesDir, "minereal_workspace/models").apply { mkdirs() }
+    @Volatile var storageBudgetGb: Int = 16
+        set(value) { field = value.coerceIn(4, 128) }
+
+    @Synchronized fun usedBytes(): Long = dir.listFiles()?.filter { it.isFile && it.extension.equals("gguf", true) }?.sumOf { it.length() } ?: 0L
 
     /** Lists models using a fixed-size header read; never hashes large model payloads here. */
     @Synchronized fun models(): List<LocalModelFile> = dir.listFiles()
@@ -60,6 +64,10 @@ class ModelCatalog(private val context: Context) {
                 }
             } ?: error("Не удалось прочитать файл")
 
+            val quotaBytes = storageBudgetGb.toLong() * 1024L * 1024L * 1024L
+            require(usedBytes() + staging.length() <= quotaBytes) {
+                "Превышен лимит хранилища моделей: ${storageBudgetGb} ГБ. Удали ненужную модель или увеличь лимит в настройках."
+            }
             // Import is the one automatic point where we scan the complete file and calculate its digest.
             val inspection = GgufModelInspector.inspect(staging)
             require(inspection.valid) { inspection.reason }

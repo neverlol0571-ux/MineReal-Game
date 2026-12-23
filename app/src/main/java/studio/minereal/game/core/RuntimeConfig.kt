@@ -12,6 +12,10 @@ class RuntimeConfig(context: Context) {
     var performanceTargetFps: Int
         get() = prefs.getInt("performance_target_fps", 30).coerceIn(15, 60)
         set(value) { prefs.edit().putInt("performance_target_fps", value.coerceIn(15, 60)).apply() }
+    /** Soft quota for the private local model catalog, enforced during GGUF import. */
+    var storageBudgetGb: Int
+        get() = prefs.getInt("storage_budget_gb", 16).coerceIn(4, 128)
+        set(value) { prefs.edit().putInt("storage_budget_gb", value.coerceIn(4, 128)).apply() }
     var allowNetworkTools: Boolean
         get() = prefs.getBoolean("allow_network_tools", false)
         set(value) { prefs.edit().putBoolean("allow_network_tools", value).apply() }

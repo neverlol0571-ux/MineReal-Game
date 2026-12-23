@@ -54,7 +54,7 @@ private fun MineRealApp() {
     val uiEvolution = remember { UiEvolutionEngine(context) }
     val uiLayoutEvolution = remember { UiLayoutEvolutionEngine(context) }
     val config = remember { RuntimeConfig(context) }
-    val modelCatalog = remember { ModelCatalog(context) }
+    val modelCatalog = remember { ModelCatalog(context).apply { storageBudgetGb = config.storageBudgetGb } }
     val modelRuntime = remember { LlamaCppModelRuntime(context) }
     val generationCoordinator = remember { GenerationCoordinator(modelCatalog, chats, modelRuntime) }
     val taskExecution = remember { LocalTaskExecutionService(orchestrator, chats, generationCoordinator, workspaceTools, backupStore, memoryStore) }
@@ -84,6 +84,7 @@ private fun MineRealApp() {
     var memoryTitle by remember { mutableStateOf("") }
     var memoryContent by remember { mutableStateOf("") }
     var memoryBudget by remember { mutableIntStateOf(config.memoryBudgetGb) }
+    var storageBudget by remember { mutableIntStateOf(config.storageBudgetGb) }
     var targetFps by remember { mutableIntStateOf(config.performanceTargetFps) }
     var networkEnabled by remember { mutableStateOf(config.allowNetworkTools) }
     var notice by remember { mutableStateOf("Локальный режим · сеть выключена") }
@@ -597,6 +598,11 @@ private fun MineRealApp() {
                         OutlinedButton(onClick = { memoryBudget = (memoryBudget - 1).coerceAtLeast(4) }) { Text("−") }
                         OutlinedButton(onClick = { memoryBudget = (memoryBudget + 1).coerceAtMost(8) }) { Text("+") }
                     }
+                    InfoCard("Хранилище моделей: $storageBudget ГБ", "Лимит размера локального каталога GGUF-моделей. Занято сейчас: ${modelCatalog.usedBytes() / (1024L * 1024L * 1024L)} ГБ.")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { storageBudget = (storageBudget - 1).coerceAtLeast(4) }) { Text("−1 ГБ") }
+                        OutlinedButton(onClick = { storageBudget = (storageBudget + 1).coerceAtMost(128) }) { Text("+1 ГБ") }
+                    }
                     InfoCard("Цель производительности: $targetFps FPS", "Это цель адаптации, не гарантия фактической частоты кадров.")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { targetFps = (targetFps - 5).coerceAtLeast(15) }) { Text("−5") }
@@ -605,13 +611,15 @@ private fun MineRealApp() {
                     Button(onClick = {
                         runCatching {
                             config.memoryBudgetGb = memoryBudget
+                            config.storageBudgetGb = storageBudget
                             config.performanceTargetFps = targetFps
-                            check(config.memoryBudgetGb == memoryBudget && config.performanceTargetFps == targetFps) { "Настройки не подтвердились при чтении" }
+                            modelCatalog.storageBudgetGb = storageBudget
+                            check(config.memoryBudgetGb == memoryBudget && config.storageBudgetGb == storageBudget && config.performanceTargetFps == targetFps) { "Настройки не подтвердились при чтении" }
                         }.onSuccess {
-                            notice = "Применено: бюджет ${config.memoryBudgetGb} ГБ · цель ${config.performanceTargetFps} FPS"
+                            notice = "Применено: ОЗУ ${config.memoryBudgetGb} ГБ · модели ${config.storageBudgetGb} ГБ · цель ${config.performanceTargetFps} FPS"
                         }.onFailure { notice = it.message ?: "Не удалось применить настройки" }
                     }, modifier = Modifier.fillMaxWidth()) { Text("Подтвердить и применить настройки") }
-                    Text("Сохранённые значения: ${config.memoryBudgetGb} ГБ · ${config.performanceTargetFps} FPS. Это настройки планировщика, а не системное резервирование.", color = Color(0xFFBDB4CA), fontSize = 11.sp)
+                    Text("Сохранено: ОЗУ ${config.memoryBudgetGb} ГБ · хранилище моделей ${config.storageBudgetGb} ГБ · ${config.performanceTargetFps} FPS. ОЗУ — мягкий бюджет планировщика; лимит хранилища применяется при импорте GGUF.", color = Color(0xFFBDB4CA), fontSize = 11.sp)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Разрешить сетевые инструменты", color = Color.White)
                         Switch(checked = networkEnabled, onCheckedChange = { networkEnabled = it; config.allowNetworkTools = it })
