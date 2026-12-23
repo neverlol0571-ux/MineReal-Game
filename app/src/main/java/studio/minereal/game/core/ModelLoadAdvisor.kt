@@ -37,7 +37,15 @@ object ModelLoadAdvisor {
             )
         }
 
-        val availableBytes = availableRamMb * 1024L * 1024L
+        // Saturate instead of overflowing when a caller supplies an extreme measurement.
+        val bytesPerMb = 1024L * 1024L
+        val availableBytes = if (availableRamMb > Long.MAX_VALUE / bytesPerMb) {
+            Long.MAX_VALUE
+        } else {
+            availableRamMb * bytesPerMb
+        }
+        val elevatedThreshold = (availableBytes / 100L) * 65L +
+            (availableBytes % 100L) * 65L / 100L
         if (usesMemoryMapping && modelSizeBytes > availableBytes) {
             return ModelLoadAssessment(
                 ModelLoadRisk.ELEVATED,
@@ -50,7 +58,7 @@ object ModelLoadAdvisor {
                 "Без mmap размер файла превышает текущий объём свободной ОЗУ. Загрузка может не удаться."
             )
         }
-        return if (modelSizeBytes > availableBytes * 65L / 100L) {
+        return if (modelSizeBytes > elevatedThreshold) {
             ModelLoadAssessment(
                 ModelLoadRisk.ELEVATED,
                 "Размер модели близок к свободной ОЗУ. Оставь запас для KV-cache, вычислительных буферов и Android."
