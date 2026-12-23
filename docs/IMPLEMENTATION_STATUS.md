@@ -59,3 +59,11 @@
 - If any individual write fails, it attempts to restore every target path from the pre-change snapshot instead of leaving a known partial batch.
 - Rollback failure is reported explicitly; the retained snapshot remains available for manual recovery.
 - This is best-effort sequential recovery, not an atomic filesystem transaction. A process/device interruption during restore can still require manual recovery.
+
+
+## External API provider foundation
+- Added OpenAI, DeepSeek, OpenRouter and custom OpenAI-compatible HTTPS provider settings.
+- API keys are encrypted at rest using AES-256-GCM with an Android Keystore-held key; plaintext values are not persisted.
+- Added a chat-completions client and a settings panel to save/delete credentials and run a short connection test.
+- The local GGUF runtime remains independent; remote API requests are opt-in.
+- Remote chat history, agent routing, tool calling and streaming are not yet integrated. API connection test can incur provider charges.
