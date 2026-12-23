@@ -191,6 +191,29 @@ class StudioTaskOrchestratorTest {
         assertFalse(done.outputReady)
     }
 
+    @Test fun legacyRoleIdsAreMigratedWhenReadingQueuedTasks() {
+        val root = root()
+        val ledger = File(root, "tasks.json")
+        ledger.writeText("""[{"id":"legacy","projectId":"p","prompt":"Legacy task","roleId":"engineer","state":"QUEUED","dependencies":[],"attempts":0,"createdAt":1,"updatedAt":1}]""")
+        val store = StudioTaskOrchestrator(root)
+
+        val migrated = store.tasks("p").single()
+        assertEquals("programmer_core", migrated.roleId)
+        assertEquals("legacy", store.claimNext("p", "programmer_core")!!.id)
+    }
+
+    @Test fun retryDefaultsToTheNewCoreProgrammerRole() {
+        val store = StudioTaskOrchestrator(root())
+        val task = store.enqueue("p", "Проверить повторную попытку", "programmer_ui")
+        store.claimNext("p", "programmer_ui")
+
+        val retried = store.fail(task.id, "Временная ошибка")
+
+        assertEquals(StudioTaskState.QUEUED, retried.state)
+        assertEquals("programmer_core", retried.roleId)
+        assertEquals(1, retried.attempts)
+    }
+
     @Test fun eventLogFailureDoesNotMisreportDurableTaskCreation() {
         val root = root()
         File(root, "events.jsonl").mkdir()
