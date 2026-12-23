@@ -89,7 +89,7 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
         operationMutex.withLock {
         val path = modelPath ?: error("Сначала загрузите модель")
         require(engine.state.value.isModelLoaded) { "Локальная модель не загружена" }
-        require(maxTokens in 1..GenerationLimits.MAX_LOCAL_OUTPUT_TOKENS) { "Лимит токенов должен быть от 1 до $MAX_GENERATION_TOKENS" }
+        require(maxTokens in 1..GenerationLimits.MAX_LOCAL_OUTPUT_TOKENS) { "Лимит токенов должен быть от 1 до ${GenerationLimits.MAX_LOCAL_OUTPUT_TOKENS}" }
         val lastUserIndex = messages.indexOfLast { it.role == "user" }
         require(lastUserIndex >= 0) { "В истории нет пользовательского сообщения" }
         val previous = messages.take(lastUserIndex)
@@ -185,7 +185,6 @@ class LlamaCppModelRuntime(context: Context) : ModelRuntime {
     }
 
     private companion object {
-        const val MAX_GENERATION_TOKENS = 4096
         const val BASE_SYSTEM_PROMPT =
             "Ты — универсальный локальный ИИ-помощник MineReal_Studio. Отвечай по-русски, если пользователь не попросил другой язык. Помогай с обычными повседневными вопросами, объяснениями, обучением, планированием, идеями и практическими задачами, а также с проектированием и разработкой программного обеспечения. Сначала отвечай прямо на вопрос, затем добавляй нужные детали. Если не уверен — честно обозначь неопределённость и не выдумывай факты. Не утверждай, что запускал, проверил или изменил код либо файлы, если это не было фактически выполнено. Учитывай безопасность и возраст пользователя."
     }
