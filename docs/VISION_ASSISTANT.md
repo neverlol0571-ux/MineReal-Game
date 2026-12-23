@@ -8,7 +8,7 @@ developer app and can be installed independently.
 
 The first version performs on-device image labeling and OCR using bundled ML Kit
 models. It supports selecting a photo, detecting likely object/category labels,
-extracting visible text, and answering simple questions grounded in those results.
+extracting visible text with both Latin and Cyrillic OCR models, and answering simple questions grounded in those results.
 It does not upload photos and declares no INTERNET permission.
 
 ## Model honesty and limitations
