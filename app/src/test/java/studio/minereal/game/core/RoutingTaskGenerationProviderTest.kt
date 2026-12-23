@@ -5,9 +5,15 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RoutingTaskGenerationProviderTest {
+    @Test
+    fun localOutputBudgetSupportsGameStudioPlanAndExecutionCalls() {
+        assertTrue(GenerationLimits.MAX_LOCAL_OUTPUT_TOKENS >= 2048)
+    }
+
     private class FakeSettings(var remoteEnabled: Boolean) : RemoteGatewaySettingsProvider {
         override fun current() = RemoteGatewaySettings(
             baseUrl = "https://gateway.example",
